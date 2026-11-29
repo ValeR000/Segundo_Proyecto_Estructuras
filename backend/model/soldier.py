@@ -27,3 +27,8 @@ class Soldier:  # Un soldado: su costo, daño, alcance y frecuencia salen de la 
         self.damage = stats["damage"]
         self.base_range = stats["base_range"]
         self.frequency = stats["frequency"]
+
+#IMPORTANTE:
+#Hay una sola clase Soldier, con un atributo soldier_type que puede ser alguno de los 3 del enunciado.
+# Lo que cambia entre tipos (costo, daño, alcance, frecuencia) se lee de la tabla de constantes en stats.py. 
+# Las máquinas funcionan igual: una sola clase Machine con machine_type. MACHINE ES ENEMIGO
