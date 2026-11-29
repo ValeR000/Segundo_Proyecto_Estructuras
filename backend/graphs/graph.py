@@ -1,6 +1,6 @@
 # Grafo base no dirigido con lista de adyacencia GE y GM heredan de aqui (para solo tener una clase grafo y q de ahi salga to)
 
-from backend.errors import InvalidDataError, NotFoundError
+from backend.errors import InvalidDataError, InvalidOperationError, NotFoundError
 
 
 class Graph:  # Guarda vetices y aristas y permite agregarlos, buscarlos y recorrer vecinos
@@ -24,7 +24,10 @@ class Graph:  # Guarda vetices y aristas y permite agregarlos, buscarlos y recor
 
         if edge.id in self.edges:
             raise InvalidDataError(edge.id)
-        
+
+        if edge.a == edge.b: #una conexion de vertice a otro saca error pq me dio la gana
+            raise InvalidDataError(edge.id)
+
         vertex_a = self.get_vertex(edge.a)
         vertex_b = self.get_vertex(edge.b)
 
@@ -66,10 +69,22 @@ class Graph:  # Guarda vetices y aristas y permite agregarlos, buscarlos y recor
         return result
 
 #enable y disable solo cambian el booleano La arista nunca sale de la lista por que dice que los puentes destruidos guardan la info
-    def enable_edge(self, edge_id):
-        self.get_edge(edge_id).enabled = True
+    def enable_edge(self, edge_id): #Activa una arista
 
-    def disable_edge(self, edge_id):
-        self.get_edge(edge_id).enabled = False
+        edge = self.get_edge(edge_id)
+
+        if edge.enabled: #si ya estaba activa lanza q paila y no cambia nada
+            raise InvalidOperationError(edge_id) #FRONT: Te mande el coso pa que salga q esa arista ya estaba mela y lo  mismo pa desactivada
+        
+        edge.enabled = True
+
+    def disable_edge(self, edge_id): #desactiva una arista
+
+        edge = self.get_edge(edge_id)
+
+        if not edge.enabled:
+            raise InvalidOperationError(edge_id)
+        
+        edge.enabled = False
 
     #La idea es usar solo una clase grafo que va a tener todos los atributos comunes de los dos grafos y que las clases de cada grafo hereden de esta
