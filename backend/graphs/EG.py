@@ -29,16 +29,33 @@ def _is_number(value):
 class ElevatedGraph(Graph):  # Graph con las reglas de GE: una sola base, tiempos y puentes validos
     def __init__(self):
         super().__init__() #super() significa "llama a la version del padre" osea llama a graph
+        self.base_id = None
         #GE revisa lo propio de GE 
         # y despues, con super().add_vertex(vertex), le pasa el vertice al padre para que haga lo general (id repetido y guardarlo)
 
+
+
     def add_vertex(self, vertex):
-        if not (_is_number(vertex.x) and _is_number(vertex.y)) or vertex.x <= 0 or vertex.y <= 0: #la posicion en x y y son numeros (valida con isnumber)? y luego pregunta que si alguna es negativa, si lo es saca error Con solo isnumber x = -5 pasaria
+        if not (_is_number(vertex.x) and _is_number(vertex.y)) or vertex.x < 0 or vertex.y < 0: #la posicion en x y y son numeros (valida con isnumber)? y luego pregunta que si alguna es negativa, si lo es saca error Con solo isnumber x = -5 pasaria
             raise InvalidDataError(vertex.id)
         
         if vertex.vertex_type not in VERTEX_TYPES:# si el tipo no esta en la lista de tipos, lanza error
             raise InvalidDataError(vertex.id)
-        
+
+        #SI ES TORRE
+        if vertex.vertex_type == "tower_candidate":
+
+            #revisa radio (RV)
+            if not _is_number(vertex.watch_radius) or vertex.watch_radius <= 0:
+                raise InvalidDataError(vertex.id)
+
+            #Revisa altura de la torre
+            if not _is_number(vertex.height) or vertex.height < 0:
+                raise InvalidDataError(vertex.id)
+            
+        elif vertex.watch_radius is not None or vertex.height is not None: #Si el vertice no es candidato a torre pero trae radio de vigilancia o altura, es un error
+            raise InvalidDataError(vertex.id)
+
         if vertex.vertex_type == "base" and self.base_id is not None: #si ya existe la base pues saca error
             raise InvalidOperationError(vertex.id)
         
@@ -47,7 +64,12 @@ class ElevatedGraph(Graph):  # Graph con las reglas de GE: una sola base, tiempo
         if vertex.vertex_type == "base": #si no hay base todo bien
             self.base_id = vertex.id
 
+
+
     def add_edge(self, edge):
+        if edge.walk_time is None and edge.moto_time is None:
+            raise InvalidDataError(edge.id)
+
         for time in (edge.walk_time, edge.moto_time): #Revisa todos los walk time y moto time uno x uno
 
             if time is not None and (not _is_number(time) or time <= 0): #si no hay tiempo o no es valido el num saca error
@@ -61,6 +83,8 @@ class ElevatedGraph(Graph):  # Graph con las reglas de GE: una sola base, tiempo
             
         super().add_edge(edge) # si todo bn le pasa la arista al padre graph 
 
+
+
     def get_base(self):
 
         if self.base_id is None:
@@ -68,17 +92,28 @@ class ElevatedGraph(Graph):  # Graph con las reglas de GE: una sola base, tiempo
         
         return self.vertices[self.base_id]
 
+
+
 #ambos get revisan el diccionario de vertices, le extraen los valores con .values 
     def get_candidates(self): #esta es la vaina de propuesta de distribucion de torres
+
         candidates = []
+
         for vertex in self.vertices.values():
+
             if vertex.vertex_type == "tower_candidate":
                 candidates.append(vertex)
+
         return candidates
 
+
     def get_helipads(self):
+
         helipads = []
+
         for vertex in self.vertices.values():
+
             if vertex.vertex_type == "helipad":
                 helipads.append(vertex)
+
         return helipads
