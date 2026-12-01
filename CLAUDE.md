@@ -131,7 +131,7 @@ Aquí solo una línea por decisión.
 - D54 — Convoy y soldados: cantidades por tipo; ids generados (`tank_1`...) (J9).
 - D55 — El loader no revisa el camino entrada → salida; va en la Fase 3 (J10).
 - D56 — `build_scenario(data)` en el loader; `Simulation.load_scenario(data)` y atributo `parameters`.
-- D57 — `CLAUDE.md` y `DESICIONES.md` en el repo; Val guarda `CLAUDE.local.md` y `DESICIONES.local.md`.
+- D57 — `CLAUDE.md` y `DESICIONES.md` se comparten en el repo.
 
 ---
 
@@ -144,7 +144,6 @@ Segundo_Proyecto_Estructuras/
 ├── DESICIONES.md          → todas las decisiones y su justificación (en el repo)
 ├── scenarios/             → los 2 escenarios JSON requeridos
 ├── docs/                  → manual de usuario, manual técnico, esquema JSON, reporte de IA
-│   ├── esquema_json.md    → esquema del JSON de escenario (entregable)
 │   └── guia_front.md      → guía del backend para Serg (sí se sube al repo)
 ├── backend/
 │   ├── __init__.py
@@ -167,8 +166,6 @@ Segundo_Proyecto_Estructuras/
 │   │   ├── convoy.py      → clase Convoy
 │   │   └── transport.py   → Transport, Foot, Motorcycle, Helicopter
 │   ├── loader/            → leer y validar el JSON, construir GE y GM
-│   │   ├── __init__.py
-│   │   └── loader.py      → build_scenario(data)
 │   └── simulation/        → reloj lógico, movimiento, combate, puentes, presupuesto, condiciones de fin
 │       ├── __init__.py
 │       └── simulation.py  → clase Simulation (puerta del front)
@@ -340,30 +337,13 @@ Las demás carpetas hoja contienen solo `.gitkeep`.
 - **Por qué:** Parte 5 pedida por Val.
 - **Notas:** la clase base se llama `ProjectError` (no `GraphProjectError`); la guía usa el nombre
   real. Como D37 quitó los `# FRONT:`, los mensajes son sugeridos por Claude. Queda un
-  `#FRONT:` en `graph.py:77` (código de Val, no se tocó). `docs/.gitkeep` ya sobra (no se borró).
+  `#FRONT:` en `graph.py:77` (código de Val, no se tocó).
 - **Corrección:** Val pidió quitar las tablas de `docs/` (se ven mal); la guía pasó a listas y
   bloques de código, mismo contenido.
-- **Estado:** sin commit; pendiente de aprobación de Val.
+- **Estado:** subido al repo (2026-12-01).
 
-### 2026-11-30 — Parte 6: esquema del JSON y loader
-- **Qué:** `backend/loader/loader.py` con `build_scenario(data)` y `backend/loader/__init__.py`
-  (vacío). `Simulation.load_scenario(data)` y atributo `parameters`. `docs/esquema_json.md` (sin
-  tablas, con ejemplo dentro del .md). `docs/guia_front.md` actualizada. Registradas D46–D56.
-- **Dónde:** `backend/loader/`, `backend/simulation/simulation.py`, `docs/`, `DESICIONES.md`, `CLAUDE.md`.
-- **Por qué:** Parte 6 pedida por Val. Probado en consola con dicts (sin crear archivos): carga
-  correcta y 13 casos de error; en todos el escenario anterior queda igual.
-- **Abierto para Val:** dato del error con la simulación empezada (`"scenario"`); `towers` se vacía al
-  cargar; `is_bridge` no se valida como booleano; claves de más se ignoran; significado de
-  `d0`/`alpha`/`beta` sin documentar (no está el enunciado en el repo); `backend/loader/.gitkeep`
-  ya sobra (no se borró).
-- **Estado:** sin commit; pendiente de aprobación de Val.
-
-### 2026-12-01 — CLAUDE.md y DESICIONES.md al repo; copias personales de Val
-- **Qué:** Se crearon `CLAUDE.local.md` y `DESICIONES.local.md` (copias personales de Val, en
-  `.gitignore`). `CLAUDE.md` y `DESICIONES.md` se sacaron del `.gitignore` y se subieron al repo
-  (commit "archivos"). Se borraron los `.gitkeep` que sobraban en `backend/loader/`,
-  `backend/simulation/` y `docs/` (solo en local, sin commit). Registrada D57.
-- **Dónde:** `.gitignore`, `CLAUDE.md`, `DESICIONES.md`, `CLAUDE.local.md`, `DESICIONES.local.md`.
-- **Por qué:** Pedido de Val: Fab empieza a trabajar en el proyecto.
-- **Nota:** el loader, `docs/`, `simulation.py` (cambios) y `tower.py` siguen **sin subir**.
-- **Estado:** solo los dos archivos compartidos y `.gitignore` tienen commit y push.
+### 2026-12-01 — CLAUDE.md y DESICIONES.md al repo
+- **Qué:** `CLAUDE.md` y `DESICIONES.md` se sacaron del `.gitignore` y se subieron al repo para
+  compartirlos con el equipo. Se subió `docs/guia_front.md` y se borró `docs/.gitkeep`. Registrada D57.
+- **Dónde:** `.gitignore`, `CLAUDE.md`, `DESICIONES.md`, `docs/`.
+- **Por qué:** Fab empieza a trabajar en el proyecto.

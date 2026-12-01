@@ -1,0 +1,302 @@
+# Guía del backend para el front
+
+Para: Serg. Cubre solo lo que existe hoy en el código. Cuando se agregue algo, se actualiza aquí.
+
+---
+
+## 1. Cómo empezar
+
+```python
+from backend.simulation.simulation import Simulation
+from backend.errors import ProjectError, NotFoundError, InvalidOperationError, InvalidDataError
+
+game = Simulation()
+```
+
+- Ejecuta el programa desde la raíz del repo para que `backend` se pueda importar.
+- Para cargar otro escenario, crea otro `Simulation()`. No hay ninguna instancia global.
+- `Simulation()` arranca vacía. Para llenarla, el front abre el JSON y le pasa el dict a `load_scenario`:
+
+```python
+import json
+
+with open(path, encoding="utf-8") as file:
+    data = json.load(file)        # FileNotFoundError / json.JSONDecodeError: los maneja el front
+
+game.load_scenario(data)          # errores del backend: ver sección 5
+```
+
+- Los errores de archivo (no existe, JSON mal escrito) **no** son del backend: atrápalos tú.
+- El formato del archivo está en `docs/esquema_json.md`.
+
+---
+
+## 2. Regla
+
+- El front **solo llama métodos de `Simulation`** y lee los atributos de los objetos que esos métodos devuelven.
+- El front **no cambia** atributos de los objetos ni llama a sus métodos que cambian el estado (`move_to`, `take_damage`, `reserve`, `use`, `enable_edge`...). Eso lo hace `Simulation`.
+- El front **no modifica el código del backend**. Si necesitas algo nuevo, pídeselo a Val o a Fab.
+
+---
+
+## 3. Métodos de lectura de `Simulation`
+
+Ninguno cambia nada; puedes llamarlos en cada frame.
+
+### Grafos
+
+- **`get_elevated_vertices()`** → lista de `Vertex` de GE (`[]` si no hay escenario).
+- **`get_elevated_edges()`** → lista de `Edge` de GE (`[]` si no hay escenario).
+- **`get_maze_vertices()`** → lista de `Vertex` de GM (`[]` si no hay escenario).
+- **`get_maze_edges()`** → lista de `Edge` de GM (`[]` si no hay escenario).
+
+```python
+for v in game.get_elevated_vertices():
+    draw_point(v.x, v.y)
+```
+
+Las aristas solo guardan los **ids** de sus extremos (`a`, `b`). Para dibujarlas, arma un diccionario `id → Vertex`:
+
+```python
+positions = {}
+for v in game.get_elevated_vertices():
+    positions[v.id] = (v.x, v.y)
+
+for e in game.get_elevated_edges():
+    draw_line(positions[e.a], positions[e.b])
+```
+
+### Unidades
+
+- **`get_towers()`** → lista de `Tower`.
+- **`get_soldiers()`** → lista de `Soldier`.
+- **`get_helicopters()`** → lista de `Helicopter`.
+- **`get_convoy()`** → el `Convoy`, o `None` si todavía no hay.
+
+```python
+convoy = game.get_convoy()
+if convoy is not None:
+    print(convoy.current_vertex_id)
+```
+
+### Estado del juego
+
+- **`get_budget()`** → diccionario `{"available": número, "reserved": número}`.
+- **`get_clock()`** → segundos del reloj lógico (empieza en 0).
+- **`game.parameters`** → dict con el bloque `"parameters"` del escenario (`max_towers`, `d0`, `alpha`, `beta`, `initial_budget`, `rebuild_base_time`), o `None` sin escenario. Solo lectura.
+- **`get_result()`** → `None` mientras se juega; al terminar, `"victory_elimination"`, `"victory_resistance"` o `"defeat"`.
+
+```python
+money = game.get_budget()["available"]
+if game.get_result() is not None:
+    show_end_screen()
+```
+
+---
+
+## 4. Atributos que puedes leer para dibujar
+
+### Vertex (GE y GM)
+
+- **`id`** — el del JSON.
+- **`x`, `y`** — posición. En GE son ≥ 0.
+- **`vertex_type`** — tipo de vértice:
+  - GE: `"base"`, `"tower_candidate"`, `"transit"`, `"helipad"`.
+  - GM: `"entrance"`, `"exit"` o `None` (intersección normal).
+- **`watch_radius`** — radio de vigilancia. Número > 0 solo si es `"tower_candidate"`; si no, `None`.
+- **`height`** — altura. Número ≥ 0 solo si es `"tower_candidate"`; si no, `None`.
+
+### Edge (GE y GM)
+
+- **`id`** — el del JSON.
+- **`a`, `b`** — ids de los dos extremos.
+- **`enabled`** — `True` si se puede usar; `False` si es un puente destruido o un corredor cerrado.
+- **`is_bridge`** — `True` si es puente. En GM siempre es `False`.
+- **`current_resistance`** — resistencia actual del puente (entero). `None` si no es puente.
+- **`max_resistance`** — resistencia máxima del puente (entero > 0). `None` si no es puente.
+
+### Tower
+
+- **`vertex_id`** — id del vértice de GE donde está (un `"tower_candidate"`). Su posición, radio y altura se leen de ese `Vertex`.
+- **`soldiers`** — lista de ids de los soldados presentes.
+- **`reserved`** — lista de ids de los soldados que van en camino.
+- **`free_slots()`** — cupos libres, de 0 a 3 (los 3 cupos se reparten entre `soldiers` y `reserved`).
+
+### Soldier
+
+- **`id`** — generado al cargar: `infantry_1`, `sniper_1`...
+- **`soldier_type`** — `"infantry"`, `"sniper"` o `"artillery"`.
+- **`status`** — `"base"`, `"tower"`, `"transit"` o `"rebuilding"`.
+- **`location_id`** — id del vértice de GE donde está.
+- **`cost`, `damage`, `base_range`, `frequency`** — estadísticas fijas según el tipo:
+  - infantry: 100, 10, 5, 1
+  - sniper: 300, 50, 20, 0.5
+  - artillery: 500, 100, 15, 0.2
+
+### Machine
+
+- **`id`** — generado al cargar: `tank_1`, `truck_1`...
+- **`machine_type`** — `"tank"`, `"truck"` o `"robot"`.
+- **`max_hp`** — vida máxima: tank 200, truck 100, robot 50.
+- **`current_hp`** — vida actual, de 0 a `max_hp`.
+- **`reward`** — recompensa al destruirla: tank 150, truck 100, robot 50.
+- **`is_alive()`** — `True` si sigue viva.
+
+### Convoy
+
+- **`machines`** — lista con todas sus `Machine` (vivas y muertas).
+- **`current_vertex_id`** — id del vértice de GM donde está. Empieza en la entrada.
+- **`previous_vertex_id`** — id del vértice anterior, o `None` al inicio.
+- **`alive_machines()`** — lista de las máquinas vivas.
+- **`is_destroyed()`** — `True` si no queda ninguna viva.
+
+### Helicopter
+
+- **`id`** — generado al cargar: `helicopter_1`...
+- **`location_id`** — id del vértice de GE donde está. Empieza en la base.
+- **`capacity`** — soldados por viaje: siempre 4.
+- **`cost`** — número ≥ 0.
+- **`speed`** — número > 0.
+- **`uses`, `max_uses`** — usos hechos y usos máximos (enteros, `max_uses` ≥ 1).
+- **`available`** — `True` / `False`.
+- **`can_fly()`** — `True` si está disponible y le quedan usos.
+
+---
+
+## 5. Errores
+
+Todos los errores del proyecto heredan de `ProjectError`, así que con uno solo los atrapas todos:
+
+```python
+try:
+    game.set_rebuild_soldiers(n)
+except ProjectError as error:
+    error_type = type(error).__name__   # "InvalidDataError", "NotFoundError", ...
+    data = error.args[0]                # el dato que falló (id, número o nombre)
+    show_message(error_type, data)
+```
+
+Los errores **no traen texto**: solo el tipo y el dato que falló. El mensaje lo arma el front.
+Los mensajes de abajo son sugeridos (en el código ya no hay comentarios `# FRONT:`); cámbialos si quieres.
+
+Formato: **método** — tipo de error — dato que trae → mensaje sugerido.
+
+### Los que puedes recibir hoy desde `Simulation`
+
+- **`set_rebuild_soldiers(n)`** — `InvalidOperationError` — `n`
+  → "No se puede cambiar después de empezar la simulación."
+- **`set_rebuild_soldiers(n)`** — `InvalidDataError` — `n`
+  → "La cantidad de soldados debe ser un entero mayor o igual a 1."
+
+**`load_scenario(data)`** — si falla, el escenario anterior queda igual.
+
+- `InvalidOperationError` — `"scenario"`
+  → "No se puede cargar otro escenario con la simulación ya empezada."
+- `InvalidDataError` — nombre del bloque (`"maze_graph"`, `"vertices"`...)
+  → "El bloque {dato} no tiene el formato correcto."
+- `InvalidDataError` — nombre de la clave que falta o es inválida (`"beta"`, `"height"`, `"speed"`...)
+  → "Falta o es inválido el valor {dato}."
+- `InvalidDataError` — `"convoy"`
+  → "El convoy debe tener al menos una máquina."
+- `NotFoundError` — `"base"`, `"entrance"` o `"exit"`
+  → "El escenario no tiene {dato}."
+- Además, cualquier error de **Grafos**, **Grafo elevado** o **Grafo del laberinto** de la lista de abajo (vértice o arista inválidos, ids repetidos, aristas hacia vértices que no existen). El dato es el id del vértice o arista.
+
+### Los que te llegarán cuando `Simulation` tenga más acciones
+
+Existen en el backend. Los de grafos ya pueden salir desde `load_scenario`; el resto aparecerá durante el juego.
+
+**Grafos (GE y GM)**
+
+- **`add_vertex`** — `InvalidDataError` — id del vértice
+  → "Vértice repetido: {dato}."
+- **`add_edge`** — `InvalidDataError` — id de la arista
+  → "Arista repetida o que une un vértice consigo mismo: {dato}."
+- **`add_edge`, `get_vertex`** — `NotFoundError` — id del vértice
+  → "No existe el vértice {dato}."
+- **`get_edge`** — `NotFoundError` — id de la arista
+  → "No existe la arista {dato}."
+- **`enable_edge`** — `InvalidOperationError` — id de la arista
+  → "La arista {dato} ya estaba activa."
+- **`disable_edge`** — `InvalidOperationError` — id de la arista
+  → "La arista {dato} ya estaba desactivada."
+
+**Grafo elevado (GE)**
+
+- **`add_vertex`** — `InvalidDataError` — id del vértice
+  → "Vértice de GE inválido: {dato} (coordenadas, tipo, radio o altura)."
+- **`add_vertex`** — `InvalidOperationError` — id del vértice
+  → "Ya existe una base; {dato} no puede ser otra."
+- **`add_edge`** — `InvalidDataError` — id de la arista
+  → "Arista de GE inválida: {dato} (tiempos o resistencia del puente)."
+- **`get_base`** — `NotFoundError` — `"base"`
+  → "El escenario no tiene base."
+
+**Grafo del laberinto (GM)**
+
+- **`add_vertex`** — `InvalidDataError` — id del vértice
+  → "Vértice de GM inválido: {dato} (coordenadas o tipo)."
+- **`add_vertex`** — `InvalidOperationError` — id del vértice
+  → "Ya existe una entrada o una salida; {dato} sobra."
+- **`add_edge`** — `InvalidDataError` — id de la arista
+  → "Corredor inválido: {dato} (largo o velocidad)."
+- **`get_entrance`** — `NotFoundError` — `"entrance"`
+  → "El laberinto no tiene entrada."
+- **`get_exit`** — `NotFoundError` — `"exit"`
+  → "El laberinto no tiene salida."
+
+**Soldier y Machine**
+
+- **`Soldier(...)`** — `InvalidDataError` — id del soldado
+  → "Tipo o estado de soldado inválido."
+- **`Machine(...)`** — `InvalidDataError` — id de la máquina
+  → "Tipo de máquina inválido: {dato}."
+- **`Machine.take_damage`** — `InvalidDataError` — id de la máquina
+  → "El daño debe ser mayor que 0."
+- **`Machine.take_damage`** — `InvalidOperationError` — id de la máquina
+  → "La máquina {dato} ya está destruida."
+
+**Tower**
+
+- **`reserve`** — `InvalidOperationError` — id del soldado
+  → "El soldado {dato} ya está o va hacia esa torre."
+- **`reserve`** — `InvalidOperationError` — id del vértice de la torre
+  → "La torre {dato} está llena."
+- **`cancel_reservation`** — `NotFoundError` — id del soldado
+  → "El soldado {dato} no tenía reserva."
+- **`arrive`** — `InvalidOperationError` — id del soldado
+  → "El soldado {dato} no tenía cupo reservado."
+- **`remove_soldier`** — `NotFoundError` — id del soldado
+  → "El soldado {dato} no está en la torre."
+
+**Transportes**
+
+- **`check_load`** (todos) — `InvalidDataError` — la cantidad
+  → "Cantidad de soldados inválida para ese transporte."
+- **`Foot.duration`** — `InvalidOperationError` — id de la arista
+  → "No se puede ir a pie por {dato}."
+- **`Motorcycle.duration`** — `InvalidOperationError` — id de la arista
+  → "No se puede ir en moto por {dato}."
+- **`Helicopter(...)`** — `InvalidDataError` — id del helicóptero
+  → "Helicóptero inválido: {dato} (costo, velocidad o usos)."
+- **`Helicopter.use`** — `InvalidOperationError` — id del helicóptero
+  → "El helicóptero {dato} no puede volar (sin usos o no disponible)."
+
+---
+
+## 6. Métodos de acción de `Simulation`
+
+### Listos
+
+- **`load_scenario(data)`** — recibe el dict del JSON ya leído y reemplaza todo: grafos, soldados iniciales en la base, helicópteros en la base, convoy en la entrada, torres vacías, presupuesto disponible = `initial_budget`, reservado = 0, reloj en 0, `get_result()` en `None`. Solo antes de empezar. Si algo falla, no cambia nada.
+- **`set_rebuild_soldiers(n)`** — fija cuántos soldados salen de la base a reconstruir un puente. Solo antes de empezar; `n` entero ≥ 1.
+
+### Pendientes
+
+Los nombres exactos se definen cuando se programen; aquí se actualizan.
+
+- **Elegir torres** — con el MST y la cobertura. *(pendiente)*
+- **Comprar soldado** — con el presupuesto. *(pendiente)*
+- **Enviar a pie / moto / helicóptero** — manda soldados a una torre. *(pendiente)*
+- **Avanzar el reloj (`step`)** — avanza la simulación un paso. *(pendiente)*
+- **Revisar fin del juego** — decide victoria o derrota (`get_result()`). *(pendiente)*
