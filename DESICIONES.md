@@ -660,18 +660,14 @@
 - **Motivo:** Implementación de D46–D55.
 - **Afecta:** `backend/loader/`, `backend/simulation/simulation.py`, `docs/guia_front.md`.
 
-### D57 — `CLAUDE.md` y `DESICIONES.md` se suben al repo; Val guarda copias personales
+### D57 — `CLAUDE.md` y `DESICIONES.md` se comparten en el repo
 - **Fecha:** 2026-12-01
-- **Decisión:** Hay cuatro archivos:
-  - En el repo (compartidos con Fab): `CLAUDE.md` y `DESICIONES.md`.
-  - Solo en el computador de Val (en `.gitignore`): `CLAUDE.local.md` y `DESICIONES.local.md`.
-  Las copias personales salieron de los compartidos el 2026-12-01. `.gitignore` ya no ignora
-  `CLAUDE.md` ni `DESICIONES.md`; ahora ignora `CLAUDE.local.md` y `DESICIONES.local.md`.
-- **Motivo:** Fab empieza a trabajar y necesita ver qué se hizo y por qué; Val también quiere ver
-  lo que va registrando Fab. Las copias personales quedan para lo que solo es de Val.
+- **Decisión:** `CLAUDE.md` y `DESICIONES.md` se suben al repo y `.gitignore` ya no los ignora.
+- **Motivo:** Fab empieza a trabajar y necesita ver qué se hizo y por qué; el equipo registra ahí
+  lo que va haciendo.
 - **Alternativas descartadas:** *Seguir con los archivos solo en local:* Fab no tendría el contexto.
 - **Modifica:** D7 (ya no se ignora `CLAUDE.md`) y D26 (`DESICIONES.md` ya no es local).
-- **Afecta:** `.gitignore`, `CLAUDE.md`, `DESICIONES.md`, `CLAUDE.local.md`, `DESICIONES.local.md`.
+- **Afecta:** `.gitignore`, `CLAUDE.md`, `DESICIONES.md`.
 
 ---
 

@@ -1,6 +1,7 @@
 # Único punto de entrada del front al backend (S2). Por ahora solo estado y lecturas (S3).
 
 from backend.errors import InvalidDataError, InvalidOperationError
+from backend.loader.loader import build_scenario
 
 
 class Simulation:
@@ -12,6 +13,7 @@ class Simulation:
         self.soldiers = {}     # id → Soldier
         self.helicopters = {}  # id → Helicopter
         self.convoy = None
+        self.parameters = None  # dict con los "parameters" del JSON
 
         self.budget_available = 0
         self.budget_reserved = 0
@@ -65,6 +67,26 @@ class Simulation:
         return self.result
 
     # --- Acciones ---
+
+    def load_scenario(self, data):
+        if self.started:
+            raise InvalidOperationError("scenario")
+
+        scenario = build_scenario(data)  # si falla, lanza el error y aquí nada cambia (J6)
+
+        self.elevated_graph = scenario["elevated_graph"]
+        self.maze_graph = scenario["maze_graph"]
+        self.convoy = scenario["convoy"]
+        self.soldiers = scenario["soldiers"]
+        self.helicopters = scenario["helicopters"]
+        self.parameters = scenario["parameters"]
+        self.towers = {}
+
+        self.budget_available = self.parameters["initial_budget"]
+        self.budget_reserved = 0
+        self.clock = 0
+        self.started = False
+        self.result = None
 
     def set_rebuild_soldiers(self, n):
         if self.started:

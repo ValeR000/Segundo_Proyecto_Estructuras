@@ -144,6 +144,7 @@ Segundo_Proyecto_Estructuras/
 ├── DESICIONES.md          → todas las decisiones y su justificación (en el repo)
 ├── scenarios/             → los 2 escenarios JSON requeridos
 ├── docs/                  → manual de usuario, manual técnico, esquema JSON, reporte de IA
+│   ├── esquema_json.md    → esquema del JSON de escenario (entregable)
 │   └── guia_front.md      → guía del backend para Serg (sí se sube al repo)
 ├── backend/
 │   ├── __init__.py
@@ -166,6 +167,8 @@ Segundo_Proyecto_Estructuras/
 │   │   ├── convoy.py      → clase Convoy
 │   │   └── transport.py   → Transport, Foot, Motorcycle, Helicopter
 │   ├── loader/            → leer y validar el JSON, construir GE y GM
+│   │   ├── __init__.py
+│   │   └── loader.py      → build_scenario(data)
 │   └── simulation/        → reloj lógico, movimiento, combate, puentes, presupuesto, condiciones de fin
 │       ├── __init__.py
 │       └── simulation.py  → clase Simulation (puerta del front)
@@ -347,3 +350,12 @@ Las demás carpetas hoja contienen solo `.gitkeep`.
   compartirlos con el equipo. Se subió `docs/guia_front.md` y se borró `docs/.gitkeep`. Registrada D57.
 - **Dónde:** `.gitignore`, `CLAUDE.md`, `DESICIONES.md`, `docs/`.
 - **Por qué:** Fab empieza a trabajar en el proyecto.
+
+### 2026-12-01 — Esquema del JSON y loader
+- **Qué:** `backend/loader/loader.py` con `build_scenario(data)` y `backend/loader/__init__.py`.
+  `Simulation.load_scenario(data)` y atributo `parameters`. `docs/esquema_json.md`. Registradas D46–D56.
+- **Dónde:** `backend/loader/`, `backend/simulation/`, `docs/esquema_json.md`.
+- **Por qué:** cargar el escenario desde el JSON que el front lee.
+- **Abierto:** dato del error al cargar con la simulación empezada (`"scenario"`); `towers` se vacía
+  al cargar; `is_bridge` no se valida como booleano; claves de más se ignoran; significado de
+  `d0`/`alpha`/`beta` sin documentar.
