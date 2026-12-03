@@ -74,7 +74,7 @@ class Graph:  # Guarda vetices y aristas y permite agregarlos, buscarlos y recor
         edge = self.get_edge(edge_id)
 
         if edge.enabled: #si ya estaba activa lanza q paila y no cambia nada
-            raise InvalidOperationError(edge_id) #FRONT: Te mande el coso pa que salga q esa arista ya estaba mela y lo  mismo pa desactivada
+            raise InvalidOperationError(edge_id)
         
         edge.enabled = True
 

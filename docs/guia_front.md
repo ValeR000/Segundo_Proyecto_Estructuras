@@ -72,11 +72,21 @@ for e in game.get_elevated_edges():
 - **`get_soldiers()`** → lista de `Soldier`.
 - **`get_helicopters()`** → lista de `Helicopter`.
 - **`get_convoy()`** → el `Convoy`, o `None` si todavía no hay.
+- **`get_convoy_route()`** → la ruta inicial de menor costo del convoy, de la entrada a la salida de GM, como una tupla `(vertices, edges, cost)`, o `None` si no hay escenario:
+  - `vertices` — lista de ids de vértices de GM, en orden entrada → salida.
+  - `edges` — lista de `Edge` de GM, en el mismo orden.
+  - `cost` — número: el costo total de la ruta.
 
 ```python
 convoy = game.get_convoy()
 if convoy is not None:
     print(convoy.current_vertex_id)
+
+route = game.get_convoy_route()
+if route is not None:
+    vertices, edges, cost = route
+    for e in edges:
+        draw_line(positions[e.a], positions[e.b])   # pintar la ruta
 ```
 
 ### Estado del juego
@@ -200,6 +210,8 @@ Formato: **método** — tipo de error — dato que trae → mensaje sugerido.
   → "El convoy debe tener al menos una máquina."
 - `NotFoundError` — `"base"`, `"entrance"` o `"exit"`
   → "El escenario no tiene {dato}."
+- `NotFoundError` — id del vértice de salida
+  → "No hay camino de la entrada a la salida {dato}."
 - Además, cualquier error de **Grafos**, **Grafo elevado** o **Grafo del laberinto** de la lista de abajo (vértice o arista inválidos, ids repetidos, aristas hacia vértices que no existen). El dato es el id del vértice o arista.
 
 ### Los que te llegarán cuando `Simulation` tenga más acciones
@@ -288,7 +300,7 @@ Existen en el backend. Los de grafos ya pueden salir desde `load_scenario`; el r
 
 ### Listos
 
-- **`load_scenario(data)`** — recibe el dict del JSON ya leído y reemplaza todo: grafos, soldados iniciales en la base, helicópteros en la base, convoy en la entrada, torres vacías, presupuesto disponible = `initial_budget`, reservado = 0, reloj en 0, `get_result()` en `None`. Solo antes de empezar. Si algo falla, no cambia nada.
+- **`load_scenario(data)`** — recibe el dict del JSON ya leído y reemplaza todo: grafos, soldados iniciales en la base, helicópteros en la base, convoy en la entrada, torres vacías, presupuesto disponible = `initial_budget`, reservado = 0, reloj en 0, `get_result()` en `None`. Además calcula la ruta inicial del convoy (`get_convoy_route()`); si no hay camino de la entrada a la salida, rechaza toda la carga. Solo antes de empezar. Si algo falla, no cambia nada.
 - **`set_rebuild_soldiers(n)`** — fija cuántos soldados salen de la base a reconstruir un puente. Solo antes de empezar; `n` entero ≥ 1.
 
 ### Pendientes

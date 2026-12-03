@@ -15,7 +15,7 @@ def dijkstra(graph, start, weight):
     settled = set() #es el conjunto de vértices que ya se revisaron. El costo de un vértice que está aquí ya no puede mejorar.
 
     while pending:
-        pending = sorted(pending) #ordena pending de mayor a menor costo 
+        pending = sorted(pending) #ordena pending de menor a mayor costo 
         current_cost, current = pending.pop(0) #saca el primero con el pop por que es el mas barato de todos, ese es el nuevo current
 
         if current in settled: #si ya estaba en settled lo pasa
