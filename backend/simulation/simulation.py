@@ -6,6 +6,13 @@ from backend.algorithms.dijkstra import dijkstra
 from backend.algorithms.path import path
 from backend.algorithms.danger import convoy_weight
 
+import math  # Fab: para validar dt en update (isfinite)
+
+# --- Constantes del reloj lógico (Fab, tarea 1) ---
+TIME_STEP = 0.1     # duración de cada paso interno en segundos (F5)
+TIME_LIMIT = 300    # segundos para la victoria por resistencia (PDF, sección 11)
+EPSILON = 1e-9      # margen para errores de redondeo al sumar decimales (F5)
+
 
 class Simulation:
     def __init__(self):
@@ -26,6 +33,8 @@ class Simulation:
         self.rebuild_soldiers = None
         self.started = False
         self.result = None
+
+        self.reset_fab_state()  # Fab: crea los atributos de Fab en su estado inicial (F6)
 
     # --- Lecturas para el front: no cambian nada ---
 
@@ -109,3 +118,107 @@ class Simulation:
             raise InvalidDataError(n)
 
         self.rebuild_soldiers = n
+
+    # =====================================================================
+    # --- Parte de Fab (rama backendF) ---
+    # =====================================================================
+
+    # --- Reloj lógico (tarea 1) ---
+
+    def reset_fab_state(self):
+        """Deja en su estado inicial todo lo que agrega Fab (contrato D79).
+        Hoy reinicia el reloj interno: los pasos ya simulados y el tiempo pendiente.
+        Se llama desde __init__; Valery lo llamará también desde load_scenario.
+        Cada atributo nuevo de Fab debe reiniciarse aquí."""
+        self.ticks = 0             # pasos de TIME_STEP ya simulados (entero, sin errores de redondeo)
+        self.pending_time = 0.0    # segundos recibidos en update que todavía no completan un paso
+
+    def start(self):
+        """Inicia la simulación. Desde aquí el reloj avanza con update(dt).
+        Falla y no cambia nada si: no hay escenario, ya se había iniciado
+        o no se ha fijado cuántos soldados reconstruyen un puente (F7)."""
+        if self.elevated_graph is None:
+            raise InvalidOperationError("scenario")
+
+        if self.started:
+            raise InvalidOperationError("started")
+
+        if self.rebuild_soldiers is None:
+            raise InvalidOperationError("rebuild_soldiers")
+
+        # VAL: aquí va la validación y recálculo previos al inicio (grafo dinámico)
+
+        self.started = True
+
+    def is_running(self):
+        """Dice si la simulación está corriendo: ya inició y todavía no tiene resultado."""
+        return self.started and self.result is None
+
+    def update(self, dt):
+        """El front la llama en cada frame con los segundos reales que pasaron (dt).
+        Guarda dt en pending_time y ejecuta tantos pasos fijos de TIME_STEP como
+        quepan; lo que sobra queda para el siguiente frame. Así el resultado no
+        depende de los FPS (F5). Antes de iniciar o con el juego terminado no hace nada.
+        Un dt que no sea un número finito >= 0 lanza InvalidDataError(dt)."""
+        if not isinstance(dt, (int, float)) or isinstance(dt, bool):
+            raise InvalidDataError(dt)
+
+        if not math.isfinite(dt) or dt < 0:
+            raise InvalidDataError(dt)
+
+        if not self.is_running():
+            return
+
+        self.pending_time = self.pending_time + dt
+
+        while self.pending_time + EPSILON >= TIME_STEP and self.is_running():
+            self.pending_time = self.pending_time - TIME_STEP
+            self._step()
+
+        if self.pending_time < 0:  # el EPSILON puede dejar un negativo diminuto
+            self.pending_time = 0.0
+
+    def _step(self):
+        """Avanza el reloj un paso de TIME_STEP y resuelve lo que pasa en ese instante,
+        en el orden del PDF (sección 11): primero movimientos, luego ataques, después
+        máquinas vivas en la salida y por último el límite de tiempo (F8).
+        Si una etapa termina el juego, las siguientes ya no se ejecutan."""
+        self.ticks = self.ticks + 1
+        self.clock = round(self.ticks * TIME_STEP, 1)  # se calcula desde ticks para no acumular error
+
+        self._advance_movements()
+
+        self._resolve_attacks()
+        if self.result is not None:
+            return
+
+        self._check_exit()
+        if self.result is not None:
+            return
+
+        self._check_time_limit()
+
+    def _advance_movements(self):
+        """Mueve lo que se desplaza con el reloj (convoy, soldados, vuelos, reconstrucciones).
+        Vacío por ahora: se llena en las tareas 5, 6, 7 y 8."""
+        pass
+
+    def _resolve_attacks(self):
+        """Ataques de los soldados en las torres y victoria por eliminación.
+        Vacío por ahora: se llena en las tareas 3 y 4."""
+        pass
+
+    def _check_exit(self):
+        """Derrota si una máquina viva llega a la salida.
+        Vacío por ahora: se llena en la tarea 4."""
+        pass
+
+    def _check_time_limit(self):
+        """Victoria por resistencia al llegar a TIME_LIMIT segundos sin llegada enemiga."""
+        if self.clock >= TIME_LIMIT:
+            self._finish("victory_resistance")
+
+    def _finish(self, result):
+        """Termina la simulación guardando el resultado. Desde aquí update no avanza más.
+        started sigue en True: para jugar otro escenario el front crea otro Simulation() (D43)."""
+        self.result = result

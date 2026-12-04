@@ -198,6 +198,17 @@ Formato: **método** — tipo de error — dato que trae → mensaje sugerido.
 - **`set_rebuild_soldiers(n)`** — `InvalidDataError` — `n`
   → "La cantidad de soldados debe ser un entero mayor o igual a 1."
 
+**Reloj (Fab)** — si fallan, nada cambia.
+
+- **`start()`** — `InvalidOperationError` — `"scenario"`
+  → "Primero carga un escenario."
+- **`start()`** — `InvalidOperationError` — `"started"`
+  → "La simulación ya está en marcha."
+- **`start()`** — `InvalidOperationError` — `"rebuild_soldiers"`
+  → "Elige cuántos soldados reconstruyen un puente antes de iniciar."
+- **`update(dt)`** — `InvalidDataError` — el `dt` recibido
+  → error de programación del front: `dt` debe ser un número ≥ 0 (segundos, no milisegundos).
+
 **`load_scenario(data)`** — si falla, el escenario anterior queda igual.
 
 - `InvalidOperationError` — `"scenario"`
@@ -303,6 +314,25 @@ Existen en el backend. Los de grafos ya pueden salir desde `load_scenario`; el r
 - **`load_scenario(data)`** — recibe el dict del JSON ya leído y reemplaza todo: grafos, soldados iniciales en la base, helicópteros en la base, convoy en la entrada, torres vacías, presupuesto disponible = `initial_budget`, reservado = 0, reloj en 0, `get_result()` en `None`. Además calcula la ruta inicial del convoy (`get_convoy_route()`); si no hay camino de la entrada a la salida, rechaza toda la carga. Solo antes de empezar. Si algo falla, no cambia nada.
 - **`set_rebuild_soldiers(n)`** — fija cuántos soldados salen de la base a reconstruir un puente. Solo antes de empezar; `n` entero ≥ 1.
 
+### Reloj lógico (Fab)
+
+- **`start()`** — inicia la simulación. Pide un escenario cargado y `set_rebuild_soldiers(n)` antes. Solo una vez.
+- **`update(dt)`** — llámalo en **cada frame** con los segundos reales del frame. Con Pygame:
+
+```python
+clock = pygame.time.Clock()
+while running:
+    dt = clock.tick(60) / 1000    # tick devuelve milisegundos: pásalo a segundos
+    game.update(dt)               # antes de start() o con el juego terminado no hace nada
+    draw(game)
+```
+
+  Por dentro el reloj avanza en pasos fijos de 0,1 s, así que el resultado es el mismo con cualquier FPS.
+  `get_clock()` sube de 0,1 en 0,1.
+- **`is_running()`** → `True` si ya inició y todavía no hay resultado.
+- Al llegar a 300 s sin derrota, `get_result()` pasa a `"victory_resistance"` y el reloj se detiene.
+  Para jugar otro escenario, crea otro `Simulation()`.
+
 ### Pendientes
 
 Los nombres exactos se definen cuando se programen; aquí se actualizan.
@@ -310,5 +340,5 @@ Los nombres exactos se definen cuando se programen; aquí se actualizan.
 - **Elegir torres** — con el MST y la cobertura. *(pendiente)*
 - **Comprar soldado** — con el presupuesto. *(pendiente)*
 - **Enviar a pie / moto / helicóptero** — manda soldados a una torre. *(pendiente)*
-- **Avanzar el reloj (`step`)** — avanza la simulación un paso. *(pendiente)*
+- **Avanzar el reloj** — listo: `start()` y `update(dt)` (ver arriba).
 - **Revisar fin del juego** — decide victoria o derrota (`get_result()`). *(pendiente)*
