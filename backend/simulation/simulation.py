@@ -185,15 +185,17 @@ class Simulation:
 
     def _step(self):
         """Avanza el reloj un paso de TIME_STEP y resuelve lo que pasa en ese instante,
-        en el orden del PDF (sección 11): primero movimientos, luego ataques, después
-        máquinas vivas en la salida y por último el límite de tiempo (F8).
-        Si una etapa termina el juego, las siguientes ya no se ejecutan."""
+        en el orden del PDF (sección 11): primero movimientos, luego ataques (y victoria por
+        eliminación), después máquinas vivas en la salida y por último el límite de tiempo (F8).
+        Si una etapa termina el juego, las siguientes ya no se ejecutan. Por ese orden, si la
+        última máquina muere justo al llegar a la salida, gana la resistencia (F26)."""
         self.ticks = self.ticks + 1
         self.clock = round(self.ticks * TIME_STEP, 1)  # se calcula desde ticks para no acumular error
 
         self._advance_movements()
 
         self._resolve_attacks()
+        self._check_elimination()
         if self.result is not None:
             return
 
@@ -214,7 +216,7 @@ class Simulation:
         actualizada por el anterior, así nadie le dispara a una máquina recién destruida.
         Un soldado ataca si ya le llegó su turno y hay máquinas vivas a su alcance; si no
         hay ninguna, queda listo y dispara en cuanto el convoy entre en su alcance (F19).
-        La victoria por eliminación se revisa en la tarea 4."""
+        La victoria por eliminación se revisa después, en _check_elimination."""
         if self.convoy is None:
             return
 
@@ -239,10 +241,21 @@ class Simulation:
             self._attack(soldier, targets)
             self.next_attack[soldier_id] = self.ticks + self._attack_period(soldier)
 
+    def _check_elimination(self):
+        """Victoria por eliminación: todas las máquinas del convoy están destruidas (F24).
+        Se revisa justo después de los ataques, antes que la salida y el tiempo."""
+        if self.convoy is not None and self.convoy.is_destroyed():
+            self._finish("victory_elimination")
+
     def _check_exit(self):
-        """Derrota si una máquina viva llega a la salida.
-        Vacío por ahora: se llena en la tarea 4."""
-        pass
+        """Derrota si el convoy, con al menos una máquina viva, está en el vértice de salida (F25).
+        Cuenta cuando termina el último corredor y queda parado en la salida, no al entrar al
+        corredor. Como las máquinas viajan juntas, basta con mirar la posición del convoy."""
+        if self.convoy is None or self.convoy.is_destroyed():
+            return
+
+        if self.convoy.current_vertex_id == self.maze_graph.exit_id:
+            self._finish("defeat")
 
     def _check_time_limit(self):
         """Victoria por resistencia al llegar a TIME_LIMIT segundos sin llegada enemiga."""

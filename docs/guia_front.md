@@ -393,6 +393,26 @@ reach = effective_range(soldier.base_range, game.parameters["beta"], tower_verte
 draw_circle(tower_vertex.x, tower_vertex.y, reach)
 ```
 
+### Fin de la partida (Fab)
+
+Se decide solo, dentro de `update(dt)`. Mientras se juega `get_result()` es `None`; al terminar vale:
+
+- **`"victory_elimination"`** — todas las máquinas del convoy fueron destruidas.
+- **`"defeat"`** — el convoy llegó a la salida con al menos una máquina viva.
+- **`"victory_resistance"`** — pasaron 300 s sin que el convoy llegara a la salida.
+
+Si dos cosas pasan en el mismo instante se resuelven en este orden: ataques → salida → tiempo. Por ejemplo,
+si la última máquina muere justo al llegar a la salida, es victoria por eliminación.
+
+Al terminar, `get_clock()` queda congelado en el instante del final, `is_running()` es `False`, `update()` ya
+no hace nada y `buy_soldier()` da error. Para jugar otra vez, crea otro `Simulation()`.
+
+```python
+result = game.get_result()
+if result is not None:
+    show_end_screen(result, game.get_clock())
+```
+
 ### Pendientes
 
 Los nombres exactos se definen cuando se programen; aquí se actualizan.
@@ -401,4 +421,4 @@ Los nombres exactos se definen cuando se programen; aquí se actualizan.
 - **Comprar soldado** — listo: `buy_soldier(soldier_type)` (ver arriba).
 - **Enviar a pie / moto / helicóptero** — manda soldados a una torre. *(pendiente)*
 - **Avanzar el reloj** — listo: `start()` y `update(dt)` (ver arriba).
-- **Revisar fin del juego** — decide victoria o derrota (`get_result()`). *(pendiente)*
+- **Revisar fin del juego** — listo: automático dentro de `update(dt)` (ver "Fin de la partida").
