@@ -11,11 +11,29 @@ from backend.model.stats import SOLDIER_STATS  # Fab: costos de los soldados (ta
 from backend.model.soldier import Soldier      # Fab: crear soldados comprados (tarea 2)
 from backend.model.stats import effective_range  # Fab: alcance Ref de los soldados (tarea 3)
 from backend.errors import NotFoundError           # Fab: torre o soldado inexistente (tarea 3)
+from backend.model.transport import Foot, Motorcycle  # Fab: capacidad de cada medio terrestre (tarea 7)
 
 # --- Constantes del reloj lógico (Fab, tarea 1) ---
 TIME_STEP = 0.1     # duración de cada paso interno en segundos (F5)
 TIME_LIMIT = 300    # segundos para la victoria por resistencia (PDF, sección 11)
 EPSILON = 1e-9      # margen para errores de redondeo al sumar decimales (F5)
+
+
+# --- Funciones de peso para los soldados en GE (Fab, tarea 7) ---
+
+def walk_weight(edge):
+    """Peso de una arista de GE para ir a pie: su walk_time. Si la arista no permite ir a pie
+    (walk_time en None) devuelve infinito, así una ruta que la use cuesta infinito (F46)."""
+    if edge.walk_time is None:
+        return math.inf
+    return edge.walk_time
+
+
+def moto_weight(edge):
+    """Peso de una arista de GE para ir en moto: su moto_time. Si no permite moto devuelve infinito (F46)."""
+    if edge.moto_time is None:
+        return math.inf
+    return edge.moto_time
 
 
 class Simulation:
@@ -142,6 +160,8 @@ class Simulation:
         self.convoy_progress = 0.0     # segundos que lleva dentro del corredor actual
         self.convoy_route_index = 0    # siguiente corredor de la ruta inicial a usar (F29, provisional)
         self.flights = {}              # helicopter_id -> dict con el vuelo en curso (F40)
+        self.trips = {}                # trip_id -> dict con el traslado terrestre en curso (F49)
+        self.trip_counter = 0          # para generar los ids trip_1, trip_2...
 
     def start(self):
         """Inicia la simulación. Desde aquí el reloj avanza con update(dt).
@@ -217,9 +237,10 @@ class Simulation:
         self._advance_units()
 
     def _advance_units(self):
-        """Mueve lo que no es el convoy: vuelos de helicóptero (tarea 6). Los traslados
-        terrestres y la reconstrucción de puentes se agregan en las tareas 7 y 8."""
+        """Mueve lo que no es el convoy: vuelos de helicóptero (tarea 6) y traslados a pie y en
+        moto (tarea 7). La reconstrucción de puentes se agrega en la tarea 8."""
         self._move_helicopters(TIME_STEP)
+        self._move_trips(TIME_STEP)
 
     def _resolve_attacks(self):
         """Ataques de todos los soldados presentes en torres durante este paso (tarea 3).
@@ -587,8 +608,8 @@ class Simulation:
         raise InvalidOperationError(vertex_id)
 
     def _board(self, soldier_id):
-        """Sube un soldado al helicóptero: si estaba en una torre, libera su cupo y deja de atacar.
-        Queda en tránsito, sin vértice (D36)."""
+        """Saca a un soldado de su lugar para viajar (en helicóptero o por tierra): si estaba en una
+        torre, libera su cupo y deja de atacar. Queda en tránsito, sin vértice (D36)."""
         soldier = self.soldiers[soldier_id]
         if soldier.status == "tower":
             self.towers[soldier.location_id].remove_soldier(soldier_id)
@@ -721,3 +742,165 @@ class Simulation:
         self._spend_reserved(flight["cost"])
         self.helicopters[helicopter_id].available = True
         del self.flights[helicopter_id]
+
+    # --- Traslados terrestres (tarea 7) ---
+
+    def send_on_foot(self, soldier_id, destination_id):
+        """Manda a UN soldado a pie desde donde está hasta destination_id (PDF, sección 7).
+        Devuelve el id del traslado (trip_1, trip_2...). Si algo falla, lanza el error y nada cambia."""
+        return self._send_by_ground([soldier_id], "foot", destination_id)
+
+    def send_by_motorcycle(self, soldier_ids, destination_id):
+        """Manda a uno o dos soldados juntos en moto (lista de ids) hasta destination_id.
+        Los dos deben estar en el mismo lugar. Devuelve el id del traslado."""
+        if not isinstance(soldier_ids, (list, tuple)):
+            raise InvalidDataError(soldier_ids)
+        return self._send_by_ground(list(soldier_ids), "moto", destination_id)
+
+    def get_soldier_position(self, soldier_id):
+        """Lectura para el front: (x, y) del soldado ahora mismo. Si va por tierra, un punto en línea
+        recta dentro del camino que recorre; si va en helicóptero, la posición del helicóptero;
+        si está quieto, la de su vértice. NotFoundError si el soldado no existe."""
+        if soldier_id not in self.soldiers:
+            raise NotFoundError(soldier_id)
+
+        for trip in self.trips.values():
+            if soldier_id in trip["soldiers"]:
+                start = self.elevated_graph.get_vertex(trip["vertices"][trip["index"]])
+                end = self.elevated_graph.get_vertex(trip["vertices"][trip["index"] + 1])
+                edge = self.elevated_graph.get_edge(trip["edges"][trip["index"]])
+                fraction = trip["progress"] / self._ground_time(edge, trip["mode"])
+                return start.x + (end.x - start.x) * fraction, start.y + (end.y - start.y) * fraction
+
+        for helicopter_id in self.flights:
+            if soldier_id in self.flights[helicopter_id]["soldiers"]:
+                return self.get_helicopter_position(helicopter_id)
+
+        vertex = self.elevated_graph.get_vertex(self.soldiers[soldier_id].location_id)
+        return vertex.x, vertex.y
+
+    def _send_by_ground(self, soldier_ids, mode, destination_id):
+        """Hace todo el trabajo de send_on_foot y send_by_motorcycle (F44).
+        1) Revisa: partida en juego, cantidad (a pie 1, en moto 1 o 2, sin repetidos), soldados libres
+           en un mismo lugar (el origen), destino válido (base, torre o helipuerto, distinto del origen),
+           ruta con dijkstra + path usando el peso del medio (F46) y cupo en la torre destino (F47).
+        2) Si todo está bien: saca a los soldados de su lugar, reserva los cupos y crea el traslado."""
+        if self.elevated_graph is None:
+            raise InvalidOperationError("scenario")
+
+        if self.result is not None:
+            raise InvalidOperationError("result")
+
+        if mode == "foot":
+            transport = Foot()
+            weight = walk_weight
+        else:
+            transport = Motorcycle()
+            weight = moto_weight
+        transport.check_load(len(soldier_ids))  # InvalidDataError: a pie 1, en moto 1 o 2
+        if len(set(soldier_ids)) != len(soldier_ids):
+            raise InvalidDataError(len(soldier_ids))  # soldados repetidos
+
+        origin_id = None
+        for soldier_id in soldier_ids:
+            if soldier_id not in self.soldiers:
+                raise NotFoundError(soldier_id)
+            soldier = self.soldiers[soldier_id]
+            if soldier.status not in ("base", "tower", "helipad"):
+                raise InvalidOperationError(soldier_id)  # va en camino o está reconstruyendo
+            if origin_id is None:
+                origin_id = soldier.location_id
+            elif soldier.location_id != origin_id:
+                raise InvalidOperationError(soldier_id)  # en moto deben salir del mismo lugar
+
+        destination = self.elevated_graph.get_vertex(destination_id)  # NotFoundError si no existe
+        is_valid = destination_id in self.towers
+        if destination.vertex_type == "base" or destination.vertex_type == "helipad":
+            is_valid = True
+        if not is_valid or destination_id == origin_id:
+            raise InvalidOperationError(destination_id)
+
+        label = dijkstra(self.elevated_graph, origin_id, weight)
+        vertices, edges, cost = path(self.elevated_graph, label, destination_id, weight)  # NotFoundError sin camino
+        if cost == math.inf:
+            raise NotFoundError(destination_id)  # solo hay caminos que no permiten este medio
+
+        if destination_id in self.towers and self.towers[destination_id].free_slots() < len(soldier_ids):
+            raise InvalidOperationError(destination_id)  # la torre no tiene cupo para todos
+
+        # --- todo está bien: desde aquí se cambia el estado ---
+        for soldier_id in soldier_ids:
+            self._board(soldier_id)
+        self._reserve_seats(destination_id, soldier_ids)
+
+        edge_ids = []
+        for edge in edges:
+            edge_ids.append(edge.id)
+
+        self.trip_counter = self.trip_counter + 1
+        trip_id = "trip_" + str(self.trip_counter)
+        self.trips[trip_id] = {
+            "soldiers": list(soldier_ids),
+            "mode": mode,               # "foot" o "moto"
+            "vertices": vertices,       # ids de los vértices del camino, en orden
+            "edges": edge_ids,          # ids de las aristas del camino, en orden
+            "index": 0,                 # posición de la arista que está recorriendo
+            "progress": 0.0,            # segundos dentro de esa arista
+            "destination": destination_id,
+        }
+        return trip_id
+
+    def _ground_time(self, edge, mode):
+        """Segundos que tarda un traslado en recorrer una arista según su medio: walk_time o moto_time."""
+        if mode == "foot":
+            return edge.walk_time
+        return edge.moto_time
+
+    def _move_trips(self, seconds):
+        """Avanza 'seconds' segundos todos los traslados terrestres, en orden de id. Van arista por
+        arista; el tiempo que sobra al terminar una se usa en la siguiente (como el convoy, F31).
+        Al terminar cada arista avisa a _on_edge_crossed; al terminar el camino, llegan (F48)."""
+        trip_ids = list(self.trips.keys())
+        trip_ids.sort()
+
+        for trip_id in trip_ids:
+            remaining = seconds
+            while remaining > EPSILON and trip_id in self.trips:
+                trip = self.trips[trip_id]
+                edge = self.elevated_graph.get_edge(trip["edges"][trip["index"]])
+                time_left = self._ground_time(edge, trip["mode"]) - trip["progress"]
+
+                if remaining + EPSILON < time_left:  # no alcanza a terminar la arista
+                    trip["progress"] = trip["progress"] + remaining
+                    break
+
+                remaining = remaining - time_left
+                trip["progress"] = 0.0
+                self._on_edge_crossed(trip, edge)
+                trip["index"] = trip["index"] + 1
+                if trip["index"] == len(trip["edges"]):
+                    self._end_trip(trip_id)
+
+    def _on_edge_crossed(self, trip, edge):
+        """Se llama cada vez que un traslado termina de recorrer una arista.
+        Vacío por ahora: en la tarea 8 aquí la moto desgasta los puentes."""
+        pass
+
+    def _end_trip(self, trip_id):
+        """Los soldados llegan a su destino (F48): en una torre quedan presentes (usan su reserva y
+        atacan desde el paso siguiente); en la base quedan "base"; en un helipuerto quedan "helipad"."""
+        trip = self.trips[trip_id]
+        destination_id = trip["destination"]
+
+        for soldier_id in trip["soldiers"]:
+            if destination_id in self.towers:
+                self._arrive_at_tower(soldier_id, destination_id)
+            else:
+                soldier = self.soldiers[soldier_id]
+                soldier.location_id = destination_id
+                if destination_id == self.elevated_graph.base_id:
+                    soldier.status = "base"
+                else:
+                    soldier.status = "helipad"
+
+        del self.trips[trip_id]

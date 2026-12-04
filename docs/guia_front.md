@@ -243,6 +243,22 @@ Formato: **método** — tipo de error — dato que trae → mensaje sugerido.
   → "No alcanza el presupuesto para el vuelo."
 - **`get_helicopter_position` / `get_helicopter_passengers`** — `NotFoundError` — id del helicóptero.
 
+**Traslados a pie y en moto (Fab)** — si falla, nada cambia.
+
+- **`send_on_foot` / `send_by_motorcycle`** — `InvalidOperationError` — `"scenario"` / `"result"`
+  → "Primero carga un escenario." / "La partida ya terminó."
+- **`send_on_foot` / `send_by_motorcycle`** — `InvalidDataError` — la cantidad (o lo que se pasó si no es una lista)
+  → "A pie va 1 soldado; en moto, 1 o 2 distintos."
+- **`send_on_foot` / `send_by_motorcycle`** — `NotFoundError` — id del soldado o del destino
+  → "No existe {dato}."
+- **`send_on_foot` / `send_by_motorcycle`** — `InvalidOperationError` — id del soldado
+  → "El soldado {dato} no está libre o no está en el mismo lugar que su compañero."
+- **`send_on_foot` / `send_by_motorcycle`** — `InvalidOperationError` — id del destino
+  → "{dato} no sirve como destino (debe ser base, torre o helipuerto distinto del origen) o la torre no tiene cupo."
+- **`send_on_foot` / `send_by_motorcycle`** — `NotFoundError` — id del destino (sin ruta para ese medio)
+  → "No hay camino hasta {dato} con ese medio."
+- **`get_soldier_position`** — `NotFoundError` — id del soldado.
+
 **`load_scenario(data)`** — si falla, el escenario anterior queda igual.
 
 - `InvalidOperationError` — `"scenario"`
@@ -459,6 +475,33 @@ for heli in game.get_helicopters():
     draw_helicopter(x, y, game.get_helicopter_passengers(heli.id))
 ```
 
+### Traslados a pie y en moto (Fab)
+
+Gratis. Los soldados salen del lugar donde están (base, torre o helipuerto) y deben estar libres
+(`status` `"base"`, `"tower"` o `"helipad"`). El destino puede ser la base, una torre construida o un helipuerto,
+distinto del origen. La ruta es la de menor tiempo para ese medio y evita los puentes destruidos.
+
+- **`send_on_foot(soldier_id, destination_id)`** → id del traslado (`"trip_1"`...). Un soldado.
+- **`send_by_motorcycle(soldier_ids, destination_id)`** → id del traslado. Lista con 1 o 2 soldados que estén
+  en el mismo lugar; viajan juntos.
+- Al salir quedan en `"transit"` (si estaban en una torre dejan su cupo y de atacar). Si el destino es una torre,
+  debe tener cupo para **todos** (cuenta reservas) y se reserva al salir; si no, error.
+- Al llegar: en una torre quedan presentes (atacan desde el paso siguiente); en la base, `"base"`; en un
+  helipuerto, `"helipad"`.
+- **`get_soldier_position(soldier_id)`** → `(x, y)` del soldado ahora mismo: en el camino si va por tierra,
+  con el helicóptero si va volando, o en su vértice si está quieto. Úsalo para dibujar a todos los soldados.
+
+```python
+try:
+    game.send_by_motorcycle(["infantry_1", "infantry_2"], "T2")
+except ProjectError as error:
+    show_message(type(error).__name__, error.args[0])
+
+for soldier in game.get_soldiers():
+    x, y = game.get_soldier_position(soldier.id)
+    draw_soldier(x, y, soldier.soldier_type, soldier.status)
+```
+
 ### Fin de la partida (Fab)
 
 Se decide solo, dentro de `update(dt)`. Mientras se juega `get_result()` es `None`; al terminar vale:
@@ -486,6 +529,6 @@ Los nombres exactos se definen cuando se programen; aquí se actualizan.
 - **Elegir torres** — con el MST y la cobertura. *(pendiente)*
 - **Comprar soldado** — listo: `buy_soldier(soldier_type)` (ver arriba).
 - **Enviar en helicóptero** — listo: `send_helicopter(...)` (ver "Helicópteros").
-- **Enviar a pie / moto** — manda soldados a una torre. *(pendiente)*
+- **Enviar a pie / moto** — listo: `send_on_foot(...)` y `send_by_motorcycle(...)` (ver "Traslados").
 - **Avanzar el reloj** — listo: `start()` y `update(dt)` (ver arriba).
 - **Revisar fin del juego** — listo: automático dentro de `update(dt)` (ver "Fin de la partida").
