@@ -1,6 +1,6 @@
 # Pruebas de las condiciones de fin (tarea 4 de Fab). Se ejecutan sin Pygame:
 #   python -m unittest discover tests -v     (desde la raíz del proyecto)
-# El convoy todavía no se mueve solo (tarea 5): se pone en la salida a mano con convoy.move_to.
+# En varios casos el convoy se pone en la salida a mano con convoy.move_to para no esperar el recorrido.
 
 import unittest
 
@@ -49,12 +49,13 @@ class TestEnd(unittest.TestCase):  # Comprueba los tres finales y los empates de
         self.assertEqual(game.get_result(), "victory_elimination")
 
     def test_tie_exit_before_time(self):
-        """Empate: el convoy llega a la salida justo a los 300 s. La salida va antes que el tiempo: derrota."""
+        """Empate: el convoy llega a la salida justo a los 300 s. La salida va antes que el tiempo: derrota.
+        El corredor se acorta a 300 s para que el convoy llegue moviéndose solo."""
         game = combat_game({"tank": 1}, {})
+        game.maze_graph.get_edge("c1").length = 300
         game.start()
         game.update(299.9)
         self.assertIsNone(game.get_result())
-        game.convoy.move_to("OUT")
         game.update(0.1)
         self.assertEqual(game.get_clock(), 300.0)
         self.assertEqual(game.get_result(), "defeat")

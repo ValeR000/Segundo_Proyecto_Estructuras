@@ -25,7 +25,7 @@ def small_scenario():
                 {"id": "IN", "x": 0, "y": 10, "vertex_type": "entrance"},
                 {"id": "OUT", "x": 10, "y": 10, "vertex_type": "exit"},
             ],
-            "edges": [{"id": "c1", "a": "IN", "b": "OUT", "length": 10, "speed": 1}],
+            "edges": [{"id": "c1", "a": "IN", "b": "OUT", "length": 1000, "speed": 1}],  # 1000 s: no llega en 300 s
         },
         "convoy": {"tank": 1, "truck": 0, "robot": 0},
         "soldiers": {"infantry": 1, "sniper": 0, "artillery": 0},

@@ -393,6 +393,24 @@ reach = effective_range(soldier.base_range, game.parameters["beta"], tower_verte
 draw_circle(tower_vertex.x, tower_vertex.y, reach)
 ```
 
+### Movimiento del convoy (Fab)
+
+El convoy se mueve **solo** dentro de `update(dt)`, desde el primer paso de la batalla. Cada corredor tarda
+`longitud / velocidad` segundos y no cambia de dirección a mitad de camino. Por ahora sigue la ruta de
+`get_convoy_route()`; cuando Valery termine la navegación reactiva, elegirá el corredor en cada intersección.
+
+- **`get_convoy_position()`** → `(x, y)` del convoy **ahora mismo**, también en medio de un corredor (en línea
+  recta entre sus extremos). `None` sin escenario. Úsalo para dibujar el convoy en cada frame.
+- `convoy.current_vertex_id` es el último vértice al que **llegó** (mientras recorre un corredor sigue siendo
+  el de salida del corredor); `convoy.previous_vertex_id` es el anterior.
+- Las torres atacan según esa posición real.
+
+```python
+pos = game.get_convoy_position()
+if pos is not None:
+    draw_convoy(pos[0], pos[1])
+```
+
 ### Fin de la partida (Fab)
 
 Se decide solo, dentro de `update(dt)`. Mientras se juega `get_result()` es `None`; al terminar vale:

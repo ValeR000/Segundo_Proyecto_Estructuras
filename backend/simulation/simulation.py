@@ -137,6 +137,10 @@ class Simulation:
         self.ticks = 0             # pasos de TIME_STEP ya simulados (entero, sin errores de redondeo)
         self.pending_time = 0.0    # segundos recibidos en update que todavía no completan un paso
         self.next_attack = {}      # soldier_id -> paso (tick) desde el que puede volver a atacar (F18)
+        self.convoy_edge_id = None     # id del corredor de GM que recorre el convoy (None si está parado en un vértice)
+        self.convoy_target_id = None   # vértice al que llega al terminar ese corredor
+        self.convoy_progress = 0.0     # segundos que lleva dentro del corredor actual
+        self.convoy_route_index = 0    # siguiente corredor de la ruta inicial a usar (F29, provisional)
 
     def start(self):
         """Inicia la simulación. Desde aquí el reloj avanza con update(dt).
@@ -206,8 +210,14 @@ class Simulation:
         self._check_time_limit()
 
     def _advance_movements(self):
-        """Mueve lo que se desplaza con el reloj (convoy, soldados, vuelos, reconstrucciones).
-        Vacío por ahora: se llena en las tareas 5, 6, 7 y 8."""
+        """Mueve en este paso todo lo que se desplaza con el reloj: primero el convoy (tarea 5)
+        y luego soldados, vuelos y reconstrucciones (tareas 6, 7 y 8)."""
+        self._move_convoy(TIME_STEP)
+        self._advance_units()
+
+    def _advance_units(self):
+        """Traslados de soldados, vuelos de helicóptero y reconstrucción de puentes.
+        Vacío por ahora: se llena en las tareas 6, 7 y 8."""
         pass
 
     def _resolve_attacks(self):
@@ -349,10 +359,19 @@ class Simulation:
 
     def _convoy_position(self):
         """Devuelve (x, y) del convoy; todas sus máquinas comparten esa posición (PDF, sección 6).
-        Por ahora es el vértice de GM donde está. En la tarea 5 se calculará su punto
-        dentro del corredor que esté recorriendo. Un solo lugar para eso (F17)."""
-        vertex = self.maze_graph.get_vertex(self.convoy.current_vertex_id)
-        return vertex.x, vertex.y
+        Parado en un vértice: las coordenadas de ese vértice. Dentro de un corredor: un punto en
+        línea recta entre sus dos extremos, según la parte del tiempo que ya recorrió (F33).
+        Por ejemplo, a la mitad del tiempo del corredor está en su punto medio."""
+        start = self.maze_graph.get_vertex(self.convoy.current_vertex_id)
+        if self.convoy_edge_id is None:
+            return start.x, start.y
+
+        end = self.maze_graph.get_vertex(self.convoy_target_id)
+        edge = self.maze_graph.get_edge(self.convoy_edge_id)
+        fraction = self.convoy_progress / edge.travel_time()  # 0 al empezar, 1 al terminar
+        x = start.x + (end.x - start.x) * fraction
+        y = start.y + (end.y - start.y) * fraction
+        return x, y
 
     def _targets_in_range(self, soldier, vertex_id):
         """Devuelve las máquinas vivas al alcance del soldado que está en la torre vertex_id.
@@ -393,3 +412,65 @@ class Simulation:
         killed = machine.take_damage(damage)
         if killed:
             self._collect_reward(machine)
+
+    # --- Movimiento del convoy (tarea 5) ---
+
+    def get_convoy_position(self):
+        """Lectura para el front: (x, y) del convoy en este momento, también en medio de un
+        corredor. None si no hay escenario cargado."""
+        if self.convoy is None:
+            return None
+        return self._convoy_position()
+
+    def _move_convoy(self, seconds):
+        """Avanza el convoy 'seconds' segundos por GM (F32).
+        Si termina un corredor, llama a convoy.move_to(destino) (el actual pasa a ser el anterior)
+        y, si no está en la salida, elige en ese instante el siguiente corredor; el tiempo que
+        sobró se usa en el corredor nuevo (F31). Nunca cambia de dirección dentro de un corredor.
+        No se mueve si no hay convoy, si está destruido o si ya está parado en la salida."""
+        if self.convoy is None or self.convoy.is_destroyed():
+            return
+
+        remaining = seconds
+        while remaining > EPSILON:
+            if self.convoy_edge_id is None:
+                if self.convoy.current_vertex_id == self.maze_graph.exit_id:
+                    return  # llegó: la derrota la decide _check_exit (F25)
+                self._start_next_convoy_edge()
+
+            edge = self.maze_graph.get_edge(self.convoy_edge_id)
+            time_left = edge.travel_time() - self.convoy_progress
+
+            if remaining + EPSILON < time_left:  # no alcanza a terminar el corredor en este paso
+                self.convoy_progress = self.convoy_progress + remaining
+                return
+
+            # termina el corredor: llega al vértice destino y guarda lo que sobró del paso
+            remaining = remaining - time_left
+            self.convoy.move_to(self.convoy_target_id)
+            self.convoy_edge_id = None
+            self.convoy_target_id = None
+            self.convoy_progress = 0.0
+
+    def _start_next_convoy_edge(self):
+        """Pone al convoy a recorrer el siguiente corredor, desde el vértice donde está parado.
+        El destino es el otro extremo del corredor elegido."""
+        edge_id = self._choose_next_convoy_edge()
+        edge = self.maze_graph.get_edge(edge_id)
+        self.convoy_edge_id = edge_id
+        self.convoy_target_id = edge.other_end(self.convoy.current_vertex_id)
+        self.convoy_progress = 0.0
+
+    def _choose_next_convoy_edge(self):
+        """Único lugar donde se decide el siguiente corredor del convoy (D72).
+        Por ahora sigue la ruta inicial; Valery lo cambia por su navegación reactiva."""
+        # VAL: reemplazar por choose_next_edge(gm, current_id, previous_id, weight)
+        return self._next_route_edge()
+
+    def _next_route_edge(self):
+        """Provisional (F29): devuelve el id del siguiente corredor de la ruta inicial
+        (get_convoy_route) y avanza el contador. Deja de usarse cuando exista choose_next_edge."""
+        edges = self.convoy_route[1]
+        edge_id = edges[self.convoy_route_index].id
+        self.convoy_route_index = self.convoy_route_index + 1
+        return edge_id
