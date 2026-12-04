@@ -209,6 +209,17 @@ Formato: **método** — tipo de error — dato que trae → mensaje sugerido.
 - **`update(dt)`** — `InvalidDataError` — el `dt` recibido
   → error de programación del front: `dt` debe ser un número ≥ 0 (segundos, no milisegundos).
 
+**Compra de soldados (Fab)** — si falla, no se crea el soldado ni se cobra nada.
+
+- **`buy_soldier(soldier_type)`** — `InvalidOperationError` — `"scenario"`
+  → "Primero carga un escenario."
+- **`buy_soldier(soldier_type)`** — `InvalidOperationError` — `"result"`
+  → "La partida ya terminó."
+- **`buy_soldier(soldier_type)`** — `InvalidDataError` — el tipo recibido
+  → "Tipo de soldado inválido: {dato}."
+- **`buy_soldier(soldier_type)`** — `InvalidOperationError` — el tipo (`"infantry"`, `"sniper"`, `"artillery"`)
+  → "No alcanza el presupuesto para comprar {dato}."
+
 **`load_scenario(data)`** — si falla, el escenario anterior queda igual.
 
 - `InvalidOperationError` — `"scenario"`
@@ -333,12 +344,31 @@ while running:
 - Al llegar a 300 s sin derrota, `get_result()` pasa a `"victory_resistance"` y el reloj se detiene.
   Para jugar otro escenario, crea otro `Simulation()`.
 
+### Compra de soldados y presupuesto (Fab)
+
+- **`buy_soldier(soldier_type)`** → id del soldado nuevo (`"infantry_2"`...). `soldier_type` es `"infantry"`,
+  `"sniper"` o `"artillery"`. El soldado aparece en la base y su costo (100, 300 o 500) sale del
+  presupuesto disponible. Se puede comprar antes y durante la batalla; no con la partida terminada.
+
+```python
+try:
+    new_id = game.buy_soldier("sniper")
+except ProjectError as error:
+    show_message(type(error).__name__, error.args[0])
+```
+
+- **`get_budget()`** → `{"available", "reserved"}`:
+  - `available`: lo que se puede gastar ya.
+  - `reserved`: dinero apartado para vuelos de helicóptero autorizados que aún no terminan (tarea 6).
+    No se puede usar para comprar.
+- Cada máquina destruida suma su recompensa (tank 150, truck 100, robot 50) al disponible, una sola vez.
+
 ### Pendientes
 
 Los nombres exactos se definen cuando se programen; aquí se actualizan.
 
 - **Elegir torres** — con el MST y la cobertura. *(pendiente)*
-- **Comprar soldado** — con el presupuesto. *(pendiente)*
+- **Comprar soldado** — listo: `buy_soldier(soldier_type)` (ver arriba).
 - **Enviar a pie / moto / helicóptero** — manda soldados a una torre. *(pendiente)*
 - **Avanzar el reloj** — listo: `start()` y `update(dt)` (ver arriba).
 - **Revisar fin del juego** — decide victoria o derrota (`get_result()`). *(pendiente)*

@@ -7,6 +7,8 @@ from backend.algorithms.path import path
 from backend.algorithms.danger import convoy_weight
 
 import math  # Fab: para validar dt en update (isfinite)
+from backend.model.stats import SOLDIER_STATS  # Fab: costos de los soldados (tarea 2)
+from backend.model.soldier import Soldier      # Fab: crear soldados comprados (tarea 2)
 
 # --- Constantes del reloj lógico (Fab, tarea 1) ---
 TIME_STEP = 0.1     # duración de cada paso interno en segundos (F5)
@@ -222,3 +224,57 @@ class Simulation:
         """Termina la simulación guardando el resultado. Desde aquí update no avanza más.
         started sigue en True: para jugar otro escenario el front crea otro Simulation() (D43)."""
         self.result = result
+
+    # --- Compra de soldados y presupuesto (tarea 2) ---
+
+    def buy_soldier(self, soldier_type):
+        """Compra un soldado del tipo pedido y lo deja en la base (PDF, sección 7).
+        Se puede comprar antes y durante la batalla, pero no con el juego terminado (F11).
+        Revisa todo antes de cambiar algo: si falla, no se crea el soldado ni se cobra.
+        Descuenta su costo del presupuesto disponible y devuelve el id del nuevo soldado."""
+        if self.elevated_graph is None:
+            raise InvalidOperationError("scenario")
+
+        if self.result is not None:
+            raise InvalidOperationError("result")
+
+        if not isinstance(soldier_type, str) or soldier_type not in SOLDIER_STATS:
+            raise InvalidDataError(soldier_type)
+
+        cost = SOLDIER_STATS[soldier_type]["cost"]
+        if cost > self.budget_available:  # nunca saldo negativo (PDF, sección 10)
+            raise InvalidOperationError(soldier_type)
+
+        soldier_id = self._next_soldier_id(soldier_type)
+        self.soldiers[soldier_id] = Soldier(soldier_id, soldier_type, self.elevated_graph.base_id)
+        self.budget_available = self.budget_available - cost
+        return soldier_id
+
+    def _next_soldier_id(self, soldier_type):
+        """Busca el primer id libre del tipo, con la misma forma que usa el loader:
+        si ya existen infantry_1 e infantry_2, devuelve infantry_3 (F13)."""
+        number = 1
+        while soldier_type + "_" + str(number) in self.soldiers:
+            number = number + 1
+        return soldier_type + "_" + str(number)
+
+    def _reserve_money(self, amount):
+        """Pasa dinero de disponible a reservado (F12). Lo usará el helicóptero (tarea 6):
+        al autorizar un vuelo se reserva su costo para que nadie más lo gaste.
+        Si no alcanza el disponible lanza InvalidOperationError("budget") y no cambia nada."""
+        if amount > self.budget_available:
+            raise InvalidOperationError("budget")
+
+        self.budget_available = self.budget_available - amount
+        self.budget_reserved = self.budget_reserved + amount
+
+    def _spend_reserved(self, amount):
+        """Gasta dinero que ya estaba reservado (F12): sale del reservado y no vuelve al disponible.
+        Lo usará el helicóptero (tarea 6) cuando termine el vuelo."""
+        self.budget_reserved = self.budget_reserved - amount
+
+    def _collect_reward(self, machine):
+        """Suma la recompensa de una máquina destruida al presupuesto disponible (F14).
+        El combate (tarea 3) la llama solo cuando take_damage devuelve True, y eso pasa
+        una sola vez por máquina (D39): así cada recompensa entra una sola vez."""
+        self.budget_available = self.budget_available + machine.reward
