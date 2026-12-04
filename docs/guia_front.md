@@ -220,6 +220,11 @@ Formato: **método** — tipo de error — dato que trae → mensaje sugerido.
 - **`buy_soldier(soldier_type)`** — `InvalidOperationError` — el tipo (`"infantry"`, `"sniper"`, `"artillery"`)
   → "No alcanza el presupuesto para comprar {dato}."
 
+**Alcance (Fab)**
+
+- **`effective_range(base_range, beta, height)`** (en `backend/model/stats.py`) — `InvalidDataError` — el valor
+  que no es un número ≥ 0 → error de programación: revisa los datos que le pasas.
+
 **`load_scenario(data)`** — si falla, el escenario anterior queda igual.
 
 - `InvalidOperationError` — `"scenario"`
@@ -362,6 +367,31 @@ except ProjectError as error:
   - `reserved`: dinero apartado para vuelos de helicóptero autorizados que aún no terminan (tarea 6).
     No se puede usar para comprar.
 - Cada máquina destruida suma su recompensa (tank 150, truck 100, robot 50) al disponible, una sola vez.
+
+### Combate (Fab)
+
+El combate es **automático**: ocurre dentro de `update(dt)`, no hay que llamar nada. Lo que el front ve cambiar:
+
+- `Machine.current_hp` baja y `is_alive()` pasa a `False` cuando una máquina es destruida.
+- `get_budget()["available"]` sube con la recompensa de cada máquina destruida (una sola vez).
+
+Reglas, por si quieres explicarlas en pantalla:
+
+- Solo atacan los soldados **presentes** en una torre (`Tower.soldiers`); los que van en camino no.
+- Un soldado ataca desde el paso siguiente a su llegada y luego cada: infantería 1 s, francotirador 2 s, artillero 5 s.
+- Infantería y francotirador atacan a la máquina viva con menos vida (empate: menor id en orden de texto).
+  El artillero daña a todas las vivas a su alcance.
+- Si no hay máquinas a su alcance, el soldado espera listo y dispara en cuanto el convoy entre.
+
+Para **dibujar el alcance** de un soldado (un círculo alrededor de la torre):
+
+```python
+from backend.model.stats import effective_range
+
+tower_vertex = positions_by_id[tower.vertex_id]        # el Vertex de GE de la torre
+reach = effective_range(soldier.base_range, game.parameters["beta"], tower_vertex.height)
+draw_circle(tower_vertex.x, tower_vertex.y, reach)
+```
 
 ### Pendientes
 

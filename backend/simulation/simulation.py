@@ -9,6 +9,8 @@ from backend.algorithms.danger import convoy_weight
 import math  # Fab: para validar dt en update (isfinite)
 from backend.model.stats import SOLDIER_STATS  # Fab: costos de los soldados (tarea 2)
 from backend.model.soldier import Soldier      # Fab: crear soldados comprados (tarea 2)
+from backend.model.stats import effective_range  # Fab: alcance Ref de los soldados (tarea 3)
+from backend.errors import NotFoundError           # Fab: torre o soldado inexistente (tarea 3)
 
 # --- Constantes del reloj lógico (Fab, tarea 1) ---
 TIME_STEP = 0.1     # duración de cada paso interno en segundos (F5)
@@ -134,6 +136,7 @@ class Simulation:
         Cada atributo nuevo de Fab debe reiniciarse aquí."""
         self.ticks = 0             # pasos de TIME_STEP ya simulados (entero, sin errores de redondeo)
         self.pending_time = 0.0    # segundos recibidos en update que todavía no completan un paso
+        self.next_attack = {}      # soldier_id -> paso (tick) desde el que puede volver a atacar (F18)
 
     def start(self):
         """Inicia la simulación. Desde aquí el reloj avanza con update(dt).
@@ -206,9 +209,35 @@ class Simulation:
         pass
 
     def _resolve_attacks(self):
-        """Ataques de los soldados en las torres y victoria por eliminación.
-        Vacío por ahora: se llena en las tareas 3 y 4."""
-        pass
+        """Ataques de todos los soldados presentes en torres durante este paso (tarea 3).
+        Atacan uno por uno, ordenados por id de soldado (F21): cada uno ve la vida ya
+        actualizada por el anterior, así nadie le dispara a una máquina recién destruida.
+        Un soldado ataca si ya le llegó su turno y hay máquinas vivas a su alcance; si no
+        hay ninguna, queda listo y dispara en cuanto el convoy entre en su alcance (F19).
+        La victoria por eliminación se revisa en la tarea 4."""
+        if self.convoy is None:
+            return
+
+        present = []  # tuplas (soldier_id, vertex_id de su torre)
+        for tower in self.towers.values():
+            for soldier_id in tower.soldiers:
+                present.append((soldier_id, tower.vertex_id))
+        present.sort()  # ordena por id de soldado
+
+        for soldier_id, vertex_id in present:
+            if self.convoy.is_destroyed():
+                return
+
+            if self.ticks < self.next_attack[soldier_id]:
+                continue  # todavía no le toca
+
+            soldier = self.soldiers[soldier_id]
+            targets = self._targets_in_range(soldier, vertex_id)
+            if len(targets) == 0:
+                continue  # sin blancos: queda listo para el siguiente paso
+
+            self._attack(soldier, targets)
+            self.next_attack[soldier_id] = self.ticks + self._attack_period(soldier)
 
     def _check_exit(self):
         """Derrota si una máquina viva llega a la salida.
@@ -278,3 +307,76 @@ class Simulation:
         El combate (tarea 3) la llama solo cuando take_damage devuelve True, y eso pasa
         una sola vez por máquina (D39): así cada recompensa entra una sola vez."""
         self.budget_available = self.budget_available + machine.reward
+
+    # --- Combate (tarea 3) ---
+
+    def _arrive_at_tower(self, soldier_id, vertex_id):
+        """Deja a un soldado presente en la torre de vertex_id (F22). Lo usarán los
+        helicópteros y traslados (tareas 6 y 7) cuando un soldado llegue a su destino.
+        El soldado debía tener un cupo reservado en esa torre (Tower.arrive lo revisa).
+        Puede atacar desde el paso siguiente, no en el mismo en que llega (PDF, sección 5).
+        Si la torre o el soldado no existen lanza NotFoundError; si falla, nada cambia."""
+        if vertex_id not in self.towers:
+            raise NotFoundError(vertex_id)
+
+        if soldier_id not in self.soldiers:
+            raise NotFoundError(soldier_id)
+
+        self.towers[vertex_id].arrive(soldier_id)  # InvalidOperationError si no tenía reserva
+
+        soldier = self.soldiers[soldier_id]
+        soldier.status = "tower"
+        soldier.location_id = vertex_id
+        self.next_attack[soldier_id] = self.ticks + 1
+
+    def _attack_period(self, soldier):
+        """Cuántos pasos espera un soldado entre ataques: 1 / frecuencia, en pasos de 0,1 s.
+        Infantería 10 pasos (1 s), francotirador 20 (2 s), artillero 50 (5 s)."""
+        return round(1 / (soldier.frequency * TIME_STEP))
+
+    def _convoy_position(self):
+        """Devuelve (x, y) del convoy; todas sus máquinas comparten esa posición (PDF, sección 6).
+        Por ahora es el vértice de GM donde está. En la tarea 5 se calculará su punto
+        dentro del corredor que esté recorriendo. Un solo lugar para eso (F17)."""
+        vertex = self.maze_graph.get_vertex(self.convoy.current_vertex_id)
+        return vertex.x, vertex.y
+
+    def _targets_in_range(self, soldier, vertex_id):
+        """Devuelve las máquinas vivas al alcance del soldado que está en la torre vertex_id.
+        Alcance: effective_range con la altura de la torre y el beta del escenario.
+        Distancia en 2D (D42) desde la torre hasta el convoy; cuenta si es <= Ref (F17).
+        Como todas las máquinas comparten posición, o están todas al alcance o ninguna."""
+        tower_vertex = self.elevated_graph.get_vertex(vertex_id)
+        reach = effective_range(soldier.base_range, self.parameters["beta"], tower_vertex.height)
+
+        convoy_x, convoy_y = self._convoy_position()
+        dx = convoy_x - tower_vertex.x
+        dy = convoy_y - tower_vertex.y
+        distance = math.sqrt(dx * dx + dy * dy)
+
+        if distance > reach:
+            return []
+        return self.convoy.alive_machines()
+
+    def _attack(self, soldier, targets):
+        """Aplica un ataque del soldado sobre la lista de máquinas vivas a su alcance.
+        Artillero: daña a todas. Infantería y francotirador: solo a la de menor vida
+        actual; si empatan, a la de menor id en orden de texto (F20)."""
+        if soldier.soldier_type == "artillery":
+            for machine in targets:
+                self._hit(machine, soldier.damage)
+            return
+
+        target = targets[0]
+        for machine in targets:
+            # compara primero la vida y, si empatan, el id
+            if (machine.current_hp, machine.id) < (target.current_hp, target.id):
+                target = machine
+        self._hit(target, soldier.damage)
+
+    def _hit(self, machine, damage):
+        """Resta daño a una máquina. Si ese golpe la destruye (take_damage devuelve True,
+        solo una vez por máquina, D39), suma su recompensa al presupuesto (F14)."""
+        killed = machine.take_damage(damage)
+        if killed:
+            self._collect_reward(machine)
