@@ -141,6 +141,7 @@ class Simulation:
         self.convoy_target_id = None   # vértice al que llega al terminar ese corredor
         self.convoy_progress = 0.0     # segundos que lleva dentro del corredor actual
         self.convoy_route_index = 0    # siguiente corredor de la ruta inicial a usar (F29, provisional)
+        self.flights = {}              # helicopter_id -> dict con el vuelo en curso (F40)
 
     def start(self):
         """Inicia la simulación. Desde aquí el reloj avanza con update(dt).
@@ -216,9 +217,9 @@ class Simulation:
         self._advance_units()
 
     def _advance_units(self):
-        """Traslados de soldados, vuelos de helicóptero y reconstrucción de puentes.
-        Vacío por ahora: se llena en las tareas 6, 7 y 8."""
-        pass
+        """Mueve lo que no es el convoy: vuelos de helicóptero (tarea 6). Los traslados
+        terrestres y la reconstrucción de puentes se agregan en las tareas 7 y 8."""
+        self._move_helicopters(TIME_STEP)
 
     def _resolve_attacks(self):
         """Ataques de todos los soldados presentes en torres durante este paso (tarea 3).
@@ -474,3 +475,249 @@ class Simulation:
         edge_id = edges[self.convoy_route_index].id
         self.convoy_route_index = self.convoy_route_index + 1
         return edge_id
+
+    # --- Helicópteros (tarea 6) ---
+
+    def send_helicopter(self, helicopter_id, soldier_ids, pickup_id, destination_id):
+        """Ordena un vuelo: el helicóptero recoge 1 a 4 soldados en pickup_id y los lleva a destination_id
+        (PDF, sección 9). Recogida válida: base, torre construida o helipuerto. Destino válido: torre
+        construida o helipuerto (F36). Primero revisa todo; si algo falla lanza el error y nada cambia.
+        Si todo está bien: reserva el costo (F12), gasta un uso, deja el helicóptero ocupado, sube a los
+        soldados (quedan en tránsito, F39) y reserva en la torre destino los cupos libres que haya (F38).
+        El vuelo avanza solo con el reloj; los que no quepan se reparten al llegar."""
+        if self.elevated_graph is None:
+            raise InvalidOperationError("scenario")
+
+        if self.result is not None:
+            raise InvalidOperationError("result")
+
+        if helicopter_id not in self.helicopters:
+            raise NotFoundError(helicopter_id)
+
+        helicopter = self.helicopters[helicopter_id]
+        if helicopter_id in self.flights or not helicopter.can_fly():
+            raise InvalidOperationError(helicopter_id)
+
+        if not isinstance(soldier_ids, (list, tuple)):
+            raise InvalidDataError(soldier_ids)
+        helicopter.check_load(len(soldier_ids))  # InvalidDataError si no son de 1 a 4
+        if len(set(soldier_ids)) != len(soldier_ids):
+            raise InvalidDataError(len(soldier_ids))  # soldados repetidos
+
+        self._check_flight_point(pickup_id, True)
+        self._check_flight_point(destination_id, False)
+        if pickup_id == destination_id:
+            raise InvalidOperationError(destination_id)
+
+        for soldier_id in soldier_ids:
+            if soldier_id not in self.soldiers:
+                raise NotFoundError(soldier_id)
+            soldier = self.soldiers[soldier_id]
+            if soldier.location_id != pickup_id or soldier.status not in ("base", "tower", "helipad"):
+                raise InvalidOperationError(soldier_id)  # no está en la recogida o no está libre
+
+        if helicopter.cost > self.budget_available:
+            raise InvalidOperationError("budget")
+
+        # --- todo está bien: desde aquí se cambia el estado ---
+        self._reserve_money(helicopter.cost)
+        helicopter.use()
+        helicopter.available = False
+
+        for soldier_id in soldier_ids:
+            self._board(soldier_id)
+
+        if helicopter.location_id == pickup_id:
+            phase = "to_destination"
+            target = destination_id
+        else:
+            phase = "to_pickup"  # primero vuela vacío hasta la recogida (F35)
+            target = pickup_id
+
+        self.flights[helicopter_id] = {
+            "soldiers": list(soldier_ids),  # soldados a bordo
+            "reserved": self._reserve_seats(destination_id, list(soldier_ids)),  # bajan en la próxima torre
+            "pickup": pickup_id,
+            "destination": destination_id,
+            "phase": phase,          # to_pickup, to_destination, distributing o returning
+            "from": helicopter.location_id,
+            "to": target,
+            "progress": 0.0,         # segundos dentro del tramo actual
+            "cost": helicopter.cost,
+        }
+
+    def get_helicopter_position(self, helicopter_id):
+        """Lectura para el front: (x, y) del helicóptero ahora mismo, en línea recta entre los
+        extremos del tramo que esté volando. NotFoundError si el helicóptero no existe."""
+        if helicopter_id not in self.helicopters:
+            raise NotFoundError(helicopter_id)
+
+        helicopter = self.helicopters[helicopter_id]
+        if helicopter_id not in self.flights:
+            vertex = self.elevated_graph.get_vertex(helicopter.location_id)
+            return vertex.x, vertex.y
+
+        flight = self.flights[helicopter_id]
+        start = self.elevated_graph.get_vertex(flight["from"])
+        end = self.elevated_graph.get_vertex(flight["to"])
+        duration = helicopter.duration(start, end)
+        if duration == 0:
+            return end.x, end.y
+        fraction = flight["progress"] / duration
+        return start.x + (end.x - start.x) * fraction, start.y + (end.y - start.y) * fraction
+
+    def get_helicopter_passengers(self, helicopter_id):
+        """Lectura para el front: lista de ids de los soldados a bordo ([] si no está volando)."""
+        if helicopter_id not in self.helicopters:
+            raise NotFoundError(helicopter_id)
+        if helicopter_id not in self.flights:
+            return []
+        return list(self.flights[helicopter_id]["soldiers"])
+
+    def _check_flight_point(self, vertex_id, is_pickup):
+        """Revisa que un vértice sirva para el vuelo (F36). Debe existir en GE (si no, NotFoundError).
+        Torres construidas y helipuertos sirven siempre; la base solo como recogida.
+        Cualquier otro vértice (tránsito, candidato sin torre) lanza InvalidOperationError."""
+        vertex = self.elevated_graph.get_vertex(vertex_id)  # NotFoundError si no existe
+
+        if vertex_id in self.towers or vertex.vertex_type == "helipad":
+            return
+        if is_pickup and vertex.vertex_type == "base":
+            return
+        raise InvalidOperationError(vertex_id)
+
+    def _board(self, soldier_id):
+        """Sube un soldado al helicóptero: si estaba en una torre, libera su cupo y deja de atacar.
+        Queda en tránsito, sin vértice (D36)."""
+        soldier = self.soldiers[soldier_id]
+        if soldier.status == "tower":
+            self.towers[soldier.location_id].remove_soldier(soldier_id)
+            if soldier_id in self.next_attack:
+                del self.next_attack[soldier_id]
+        soldier.status = "transit"
+        soldier.location_id = None
+
+    def _reserve_seats(self, vertex_id, soldier_ids):
+        """Reserva en la torre vertex_id un cupo para cada soldado mientras haya cupos libres (F38)
+        y devuelve la lista de los que quedaron reservados. Un helipuerto no tiene límite (F37):
+        devuelve a todos sin reservar nada."""
+        if vertex_id not in self.towers:
+            return list(soldier_ids)
+
+        tower = self.towers[vertex_id]
+        reserved = []
+        for soldier_id in soldier_ids:
+            if tower.free_slots() == 0:
+                break
+            tower.reserve(soldier_id)
+            reserved.append(soldier_id)
+        return reserved
+
+    def _move_helicopters(self, seconds):
+        """Avanza 'seconds' segundos todos los vuelos en curso, en orden de id de helicóptero.
+        Cada vuelo va por tramos; al terminar un tramo, el tiempo que sobra se usa en el
+        siguiente (igual que el convoy, F31)."""
+        helicopter_ids = list(self.flights.keys())
+        helicopter_ids.sort()
+
+        for helicopter_id in helicopter_ids:
+            helicopter = self.helicopters[helicopter_id]
+            remaining = seconds
+
+            while remaining > EPSILON and helicopter_id in self.flights:
+                flight = self.flights[helicopter_id]
+                start = self.elevated_graph.get_vertex(flight["from"])
+                end = self.elevated_graph.get_vertex(flight["to"])
+                time_left = helicopter.duration(start, end) - flight["progress"]
+
+                if remaining + EPSILON < time_left:  # no alcanza a terminar el tramo
+                    flight["progress"] = flight["progress"] + remaining
+                    break
+
+                remaining = remaining - time_left
+                helicopter.location_id = flight["to"]
+                flight["progress"] = 0.0
+                self._helicopter_arrived(helicopter_id)
+
+    def _helicopter_arrived(self, helicopter_id):
+        """Decide qué hace el helicóptero al terminar un tramo, según la fase del vuelo:
+        - to_pickup: ya recogió (los soldados subieron al autorizar); sigue al destino.
+        - to_destination / distributing: baja a los que tenían cupo ahí y reparte el resto (F38).
+        - returning: llegó a la base; termina la operación (F41)."""
+        flight = self.flights[helicopter_id]
+        here = self.helicopters[helicopter_id].location_id
+
+        if flight["phase"] == "to_pickup":
+            flight["phase"] = "to_destination"
+            flight["from"] = here
+            flight["to"] = flight["destination"]
+            return
+
+        if flight["phase"] == "returning":
+            self._end_flight(helicopter_id)
+            return
+
+        self._drop_soldiers(flight, here)
+
+        next_tower = None
+        if len(flight["soldiers"]) > 0:
+            next_tower = self._nearest_tower_with_space(here)
+
+        flight["from"] = here
+        if next_tower is None:  # ya no lleva a nadie o no caben en ninguna torre: regresa a la base
+            flight["phase"] = "returning"
+            flight["to"] = self.elevated_graph.base_id
+            flight["reserved"] = []
+        else:
+            flight["phase"] = "distributing"
+            flight["to"] = next_tower
+            flight["reserved"] = self._reserve_seats(next_tower, flight["soldiers"])
+
+    def _drop_soldiers(self, flight, vertex_id):
+        """Baja en vertex_id a los soldados que tenían cupo ahí. En una torre usan su reserva y
+        quedan presentes (atacan desde el paso siguiente, F22). En un helipuerto bajan todos y
+        quedan con estado "helipad" (F36)."""
+        is_tower = vertex_id in self.towers
+        for soldier_id in flight["reserved"]:
+            if is_tower:
+                self._arrive_at_tower(soldier_id, vertex_id)
+            else:
+                soldier = self.soldiers[soldier_id]
+                soldier.status = "helipad"
+                soldier.location_id = vertex_id
+            flight["soldiers"].remove(soldier_id)
+
+    def _nearest_tower_with_space(self, vertex_id):
+        """Busca la torre con cupos libres más cercana (en línea recta) a vertex_id, sin contar
+        vertex_id. Empate de distancia: menor id (PDF, sección 9). None si no hay ninguna."""
+        here = self.elevated_graph.get_vertex(vertex_id)
+        best = None
+        best_key = None
+
+        for tower in self.towers.values():
+            if tower.vertex_id == vertex_id or tower.free_slots() == 0:
+                continue
+            vertex = self.elevated_graph.get_vertex(tower.vertex_id)
+            dx = vertex.x - here.x
+            dy = vertex.y - here.y
+            key = (math.sqrt(dx * dx + dy * dy), tower.vertex_id)  # distancia y, si empatan, id
+            if best_key is None or key < best_key:
+                best = tower.vertex_id
+                best_key = key
+
+        return best
+
+    def _end_flight(self, helicopter_id):
+        """Termina la operación en la base: los soldados que no cupieron quedan en la base,
+        se gasta el dinero reservado y el helicóptero queda disponible otra vez (F41)."""
+        flight = self.flights[helicopter_id]
+        base_id = self.elevated_graph.base_id
+
+        for soldier_id in flight["soldiers"]:
+            soldier = self.soldiers[soldier_id]
+            soldier.status = "base"
+            soldier.location_id = base_id
+
+        self._spend_reserved(flight["cost"])
+        self.helicopters[helicopter_id].available = True
+        del self.flights[helicopter_id]

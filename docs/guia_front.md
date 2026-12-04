@@ -136,7 +136,7 @@ if game.get_result() is not None:
 
 - **`id`** — generado al cargar: `infantry_1`, `sniper_1`...
 - **`soldier_type`** — `"infantry"`, `"sniper"` o `"artillery"`.
-- **`status`** — `"base"`, `"tower"`, `"transit"` o `"rebuilding"`.
+- **`status`** — `"base"`, `"tower"`, `"transit"`, `"rebuilding"` o `"helipad"` (Fab: parado en un helipuerto).
 - **`location_id`** — id del vértice de GE donde está.
 - **`cost`, `damage`, `base_range`, `frequency`** — estadísticas fijas según el tipo:
   - infantry: 100, 10, 5, 1
@@ -224,6 +224,24 @@ Formato: **método** — tipo de error — dato que trae → mensaje sugerido.
 
 - **`effective_range(base_range, beta, height)`** (en `backend/model/stats.py`) — `InvalidDataError` — el valor
   que no es un número ≥ 0 → error de programación: revisa los datos que le pasas.
+
+**Helicópteros (Fab)** — si falla, nada cambia (ni dinero, ni usos, ni soldados).
+
+- **`send_helicopter(...)`** — `InvalidOperationError` — `"scenario"` / `"result"`
+  → "Primero carga un escenario." / "La partida ya terminó."
+- **`send_helicopter(...)`** — `NotFoundError` — id del helicóptero, del vértice o del soldado
+  → "No existe {dato}."
+- **`send_helicopter(...)`** — `InvalidOperationError` — id del helicóptero
+  → "El helicóptero {dato} está volando o ya no tiene usos."
+- **`send_helicopter(...)`** — `InvalidDataError` — la cantidad de soldados (o lo que se pasó si no es una lista)
+  → "Elige de 1 a 4 soldados distintos."
+- **`send_helicopter(...)`** — `InvalidOperationError` — id del vértice de recogida o destino
+  → "{dato} no sirve para este vuelo (recogida: base, torre o helipuerto; destino: torre o helipuerto; distintos)."
+- **`send_helicopter(...)`** — `InvalidOperationError` — id del soldado
+  → "El soldado {dato} no está libre en el punto de recogida."
+- **`send_helicopter(...)`** — `InvalidOperationError` — `"budget"`
+  → "No alcanza el presupuesto para el vuelo."
+- **`get_helicopter_position` / `get_helicopter_passengers`** — `NotFoundError` — id del helicóptero.
 
 **`load_scenario(data)`** — si falla, el escenario anterior queda igual.
 
@@ -411,6 +429,36 @@ if pos is not None:
     draw_convoy(pos[0], pos[1])
 ```
 
+### Helicópteros (Fab)
+
+- **`send_helicopter(helicopter_id, soldier_ids, pickup_id, destination_id)`** — ordena un vuelo con 1 a 4
+  soldados (lista de ids). Antes o durante la batalla; no con la partida terminada.
+  - **Recogida** (`pickup_id`): la base, una torre construida o un helipuerto. Los soldados deben estar ahí y
+    libres (`status` `"base"`, `"tower"` o `"helipad"`). Si el helicóptero está en otro lugar, primero vuela vacío
+    hasta la recogida.
+  - **Destino** (`destination_id`): una torre construida o un helipuerto.
+  - Al ordenarlo: se reserva el costo (sale de `available` y pasa a `reserved`), se gasta un uso, el helicóptero
+    queda ocupado (`available = False`) y los soldados suben de inmediato (`status = "transit"`; si estaban en una
+    torre dejan su cupo y de atacar).
+  - Al llegar a una **torre** bajan los que quepan (cuenta las reservas). Los demás van a la torre con espacio
+    más cercana (empate: menor id); si no caben en ninguna, vuelven a la base.
+  - A un **helipuerto** bajan todos y quedan con `status = "helipad"`.
+  - Al final el helicóptero **siempre regresa a la base**: ahí se gasta el dinero reservado y queda libre.
+    Todo el viaje cuenta como un solo uso.
+- **`get_helicopter_position(helicopter_id)`** → `(x, y)` ahora mismo, también en pleno vuelo. Para dibujarlo.
+- **`get_helicopter_passengers(helicopter_id)`** → lista de ids de los soldados a bordo (`[]` si no vuela).
+
+```python
+try:
+    game.send_helicopter("helicopter_1", ["infantry_1", "sniper_1"], "B", "T1")
+except ProjectError as error:
+    show_message(type(error).__name__, error.args[0])
+
+for heli in game.get_helicopters():
+    x, y = game.get_helicopter_position(heli.id)
+    draw_helicopter(x, y, game.get_helicopter_passengers(heli.id))
+```
+
 ### Fin de la partida (Fab)
 
 Se decide solo, dentro de `update(dt)`. Mientras se juega `get_result()` es `None`; al terminar vale:
@@ -437,6 +485,7 @@ Los nombres exactos se definen cuando se programen; aquí se actualizan.
 
 - **Elegir torres** — con el MST y la cobertura. *(pendiente)*
 - **Comprar soldado** — listo: `buy_soldier(soldier_type)` (ver arriba).
-- **Enviar a pie / moto / helicóptero** — manda soldados a una torre. *(pendiente)*
+- **Enviar en helicóptero** — listo: `send_helicopter(...)` (ver "Helicópteros").
+- **Enviar a pie / moto** — manda soldados a una torre. *(pendiente)*
 - **Avanzar el reloj** — listo: `start()` y `update(dt)` (ver arriba).
 - **Revisar fin del juego** — listo: automático dentro de `update(dt)` (ver "Fin de la partida").
