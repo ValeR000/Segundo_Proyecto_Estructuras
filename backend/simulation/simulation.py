@@ -149,7 +149,8 @@ class Simulation:
 
     def reset_fab_state(self):
         """Deja en su estado inicial todo lo que agrega Fab (contrato D79).
-        Hoy reinicia el reloj interno: los pasos ya simulados y el tiempo pendiente.
+        Reinicia el reloj interno, los turnos de ataque, el movimiento del convoy, los vuelos,
+        los traslados terrestres y las reconstrucciones de puentes.
         Se llama desde __init__; Valery lo llamará también desde load_scenario.
         Cada atributo nuevo de Fab debe reiniciarse aquí."""
         self.ticks = 0             # pasos de TIME_STEP ya simulados (entero, sin errores de redondeo)
@@ -162,6 +163,8 @@ class Simulation:
         self.flights = {}              # helicopter_id -> dict con el vuelo en curso (F40)
         self.trips = {}                # trip_id -> dict con el traslado terrestre en curso (F49)
         self.trip_counter = 0          # para generar los ids trip_1, trip_2...
+        self.rebuilds = {}             # edge_id -> {"soldiers": [...], "time_left": segundos} (F54)
+        self.rebuild_queue = []        # ids de puentes destruidos que esperan N soldados libres (F53)
 
     def start(self):
         """Inicia la simulación. Desde aquí el reloj avanza con update(dt).
@@ -237,10 +240,11 @@ class Simulation:
         self._advance_units()
 
     def _advance_units(self):
-        """Mueve lo que no es el convoy: vuelos de helicóptero (tarea 6) y traslados a pie y en
-        moto (tarea 7). La reconstrucción de puentes se agrega en la tarea 8."""
+        """Mueve lo que no es el convoy, en este orden: vuelos de helicóptero (tarea 6), traslados a
+        pie y en moto con su desgaste de puentes (tareas 7 y 8) y reconstrucción de puentes (tarea 8)."""
         self._move_helicopters(TIME_STEP)
         self._move_trips(TIME_STEP)
+        self._advance_rebuilds(TIME_STEP)
 
     def _resolve_attacks(self):
         """Ataques de todos los soldados presentes en torres durante este paso (tarea 3).
@@ -766,6 +770,9 @@ class Simulation:
 
         for trip in self.trips.values():
             if soldier_id in trip["soldiers"]:
+                if trip["index"] == len(trip["edges"]):  # detenido esperando en un vértice (F55)
+                    vertex = self.elevated_graph.get_vertex(trip["vertices"][trip["index"]])
+                    return vertex.x, vertex.y
                 start = self.elevated_graph.get_vertex(trip["vertices"][trip["index"]])
                 end = self.elevated_graph.get_vertex(trip["vertices"][trip["index"] + 1])
                 edge = self.elevated_graph.get_edge(trip["edges"][trip["index"]])
@@ -847,6 +854,7 @@ class Simulation:
             "index": 0,                 # posición de la arista que está recorriendo
             "progress": 0.0,            # segundos dentro de esa arista
             "destination": destination_id,
+            "stopped": False,           # True si se quedó sin ruta y espera en un vértice (F55)
         }
         return trip_id
 
@@ -859,7 +867,8 @@ class Simulation:
     def _move_trips(self, seconds):
         """Avanza 'seconds' segundos todos los traslados terrestres, en orden de id. Van arista por
         arista; el tiempo que sobra al terminar una se usa en la siguiente (como el convoy, F31).
-        Al terminar cada arista avisa a _on_edge_crossed; al terminar el camino, llegan (F48)."""
+        Al terminar cada arista avisa a _on_edge_crossed; al terminar el camino, llegan (F48).
+        Un traslado detenido (sin ruta) se queda quieto en su vértice hasta que se le encuentre ruta (F55)."""
         trip_ids = list(self.trips.keys())
         trip_ids.sort()
 
@@ -867,6 +876,8 @@ class Simulation:
             remaining = seconds
             while remaining > EPSILON and trip_id in self.trips:
                 trip = self.trips[trip_id]
+                if trip["index"] == len(trip["edges"]):
+                    break  # detenido en un vértice, esperando ruta
                 edge = self.elevated_graph.get_edge(trip["edges"][trip["index"]])
                 time_left = self._ground_time(edge, trip["mode"]) - trip["progress"]
 
@@ -878,13 +889,20 @@ class Simulation:
                 trip["progress"] = 0.0
                 self._on_edge_crossed(trip, edge)
                 trip["index"] = trip["index"] + 1
-                if trip["index"] == len(trip["edges"]):
+                if trip["index"] == len(trip["edges"]) and not trip["stopped"]:
                     self._end_trip(trip_id)
 
     def _on_edge_crossed(self, trip, edge):
-        """Se llama cada vez que un traslado termina de recorrer una arista.
-        Vacío por ahora: en la tarea 8 aquí la moto desgasta los puentes."""
-        pass
+        """Se llama cada vez que un traslado termina de recorrer una arista (PDF, sección 8).
+        Si es una moto y la arista es un puente habilitado, le resta 1 de resistencia (una vez por
+        moto, lleve 1 o 2 soldados). En 0 el puente se destruye. A pie no desgasta. Si el puente ya
+        estaba destruido (la moto había empezado a cruzar antes), no resta más: nunca baja de 0 (F51)."""
+        if trip["mode"] != "moto" or not edge.is_bridge or not edge.enabled:
+            return
+
+        edge.current_resistance = edge.current_resistance - 1
+        if edge.current_resistance == 0:
+            self._destroy_bridge(edge.id)
 
     def _end_trip(self, trip_id):
         """Los soldados llegan a su destino (F48): en una torre quedan presentes (usan su reserva y
@@ -904,3 +922,158 @@ class Simulation:
                     soldier.status = "helipad"
 
         del self.trips[trip_id]
+
+    # --- Puentes dinámicos (tarea 8) ---
+
+    def get_rebuilds(self):
+        """Lectura para el front: puentes que se están reconstruyendo, ordenados por id. Cada uno es un
+        dict con "edge_id", "time_left" (segundos que faltan) y "soldiers" (ids de quienes reconstruyen)."""
+        edge_ids = list(self.rebuilds.keys())
+        edge_ids.sort()
+        result = []
+        for edge_id in edge_ids:
+            rebuild = self.rebuilds[edge_id]
+            result.append({"edge_id": edge_id, "time_left": rebuild["time_left"],
+                           "soldiers": list(rebuild["soldiers"])})
+        return result
+
+    def get_rebuild_queue(self):
+        """Lectura para el front: ids de los puentes destruidos que esperan N soldados libres, en orden."""
+        return list(self.rebuild_queue)
+
+    def get_stopped_soldiers(self):
+        """Lectura para el front: lista de tuplas (soldier_id, vertex_id) de los soldados detenidos por
+        falta de ruta y el vértice donde esperan (o donde van a esperar al terminar su tramo actual)."""
+        result = []
+        for trip in self.trips.values():
+            if trip["stopped"]:
+                for soldier_id in trip["soldiers"]:
+                    result.append((soldier_id, trip["vertices"][-1]))
+        result.sort()
+        return result
+
+    def _destroy_bridge(self, edge_id):
+        """Destruye un puente (F51): queda deshabilitado (deja de usarse en las búsquedas, D11), entra a la
+        cola de reconstrucción (F53) y los traslados que lo iban a usar recalculan su ruta (F55)."""
+        self.elevated_graph.disable_edge(edge_id)
+        self.rebuild_queue.append(edge_id)
+        self._reroute_blocked_trips()
+
+    def _reroute_blocked_trips(self):
+        """Busca los traslados cuyo camino PENDIENTE usa una arista deshabilitada (la que recorren ahora ya
+        "entró" y la terminan) y les recalcula la ruta desde el siguiente vértice (PDF, sección 7)."""
+        trip_ids = list(self.trips.keys())
+        trip_ids.sort()
+
+        for trip_id in trip_ids:
+            trip = self.trips[trip_id]
+            blocked = False
+            for edge_id in trip["edges"][trip["index"] + 1:]:
+                if not self.elevated_graph.get_edge(edge_id).enabled:
+                    blocked = True
+            if blocked:
+                self._reroute(trip)
+
+    def _reroute(self, trip):
+        """Recalcula el resto del camino de un traslado desde su siguiente vértice hasta su destino, con
+        dijkstra + path y el peso de su medio (F46). Si encuentra ruta, reemplaza lo que faltaba y el
+        traslado sigue (stopped = False). Si no, el camino termina en ese vértice y el traslado queda
+        detenido ahí (stopped = True), conservando su reserva en la torre destino (F55)."""
+        if trip["index"] < len(trip["edges"]):
+            keep = trip["index"] + 1   # termina la arista que está recorriendo
+        else:
+            keep = trip["index"]       # ya está quieto en el último vértice
+        start_id = trip["vertices"][keep]
+
+        if trip["mode"] == "foot":
+            weight = walk_weight
+        else:
+            weight = moto_weight
+
+        new_vertices = None
+        new_edges = None
+        label = dijkstra(self.elevated_graph, start_id, weight)
+        if trip["destination"] in label:
+            vertices, edges, cost = path(self.elevated_graph, label, trip["destination"], weight)
+            if cost != math.inf:
+                new_vertices = vertices
+                new_edges = edges
+
+        kept_vertices = trip["vertices"][:keep + 1]
+        kept_edges = trip["edges"][:keep]
+        if new_vertices is None:  # sin ruta: se detiene en start_id
+            trip["vertices"] = kept_vertices
+            trip["edges"] = kept_edges
+            trip["stopped"] = True
+            return
+
+        for vertex_id in new_vertices[1:]:
+            kept_vertices.append(vertex_id)
+        for edge in new_edges:
+            kept_edges.append(edge.id)
+        trip["vertices"] = kept_vertices
+        trip["edges"] = kept_edges
+        trip["stopped"] = False
+
+    def _retry_stopped_trips(self):
+        """Cuando cambia la conectividad (se reconstruye un puente), los traslados detenidos vuelven a
+        buscar ruta desde donde están (PDF, sección 8). Si la encuentran, siguen (F56)."""
+        trip_ids = list(self.trips.keys())
+        trip_ids.sort()
+        for trip_id in trip_ids:
+            if self.trips[trip_id]["stopped"]:
+                self._reroute(self.trips[trip_id])
+
+    def _free_base_soldiers(self):
+        """Ids (ordenados) de los soldados libres en la base: estado "base" y ubicados en la base."""
+        result = []
+        for soldier in self.soldiers.values():
+            if soldier.status == "base" and soldier.location_id == self.elevated_graph.base_id:
+                result.append(soldier.id)
+        result.sort()
+        return result
+
+    def _advance_rebuilds(self, seconds):
+        """Avanza 'seconds' segundos las reconstrucciones en curso y termina las que llegan a 0.
+        Después intenta empezar las que esperan en la cola (F53, F54)."""
+        edge_ids = list(self.rebuilds.keys())
+        edge_ids.sort()
+        for edge_id in edge_ids:
+            rebuild = self.rebuilds[edge_id]
+            rebuild["time_left"] = rebuild["time_left"] - seconds
+            if rebuild["time_left"] <= EPSILON:
+                self._finish_rebuild(edge_id)
+
+        self._start_queued_rebuilds()
+
+    def _start_queued_rebuilds(self):
+        """Empieza, en orden de la cola, las reconstrucciones para las que haya N soldados libres en la
+        base (D34). Toma los N primeros por id; quedan en "rebuilding" sin moverse de la base. El tiempo
+        es rebuild_base_time / N y empieza a correr ahora, no cuando se destruyó el puente (F54)."""
+        n = self.rebuild_soldiers
+        while len(self.rebuild_queue) > 0:
+            free = self._free_base_soldiers()
+            if len(free) < n:
+                return  # el primero de la cola sigue esperando (F53)
+
+            edge_id = self.rebuild_queue.pop(0)
+            chosen = free[:n]
+            for soldier_id in chosen:
+                self.soldiers[soldier_id].status = "rebuilding"
+            self.rebuilds[edge_id] = {
+                "soldiers": chosen,
+                "time_left": self.parameters["rebuild_base_time"] / n,
+            }
+
+    def _finish_rebuild(self, edge_id):
+        """Termina una reconstrucción: el puente recupera su resistencia máxima y vuelve a estar
+        habilitado, los soldados quedan libres en la base y los traslados detenidos reintentan (F56)."""
+        edge = self.elevated_graph.get_edge(edge_id)
+        edge.current_resistance = edge.max_resistance
+        self.elevated_graph.enable_edge(edge_id)
+
+        for soldier_id in self.rebuilds[edge_id]["soldiers"]:
+            self.soldiers[soldier_id].status = "base"
+        del self.rebuilds[edge_id]
+
+        self._retry_stopped_trips()

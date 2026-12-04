@@ -502,6 +502,38 @@ for soldier in game.get_soldiers():
     draw_soldier(x, y, soldier.soldier_type, soldier.status)
 ```
 
+### Puentes dinámicos (Fab)
+
+Todo es **automático** dentro de `update(dt)`; no hay métodos de acción nuevos.
+
+- Cada **moto** que termina de cruzar un puente le resta 1 a `Edge.current_resistance` (una vez por moto, lleve
+  1 o 2 soldados). A pie no desgasta.
+- En 0 el puente se **destruye**: `Edge.enabled = False`. Nadie empieza a cruzarlo, pero quien ya iba cruzando
+  termina.
+- **Reconstrucción:** la hacen los N soldados (los de `set_rebuild_soldiers(n)`) libres en la base; quedan con
+  `status = "rebuilding"` (siguen en la base) y tarda `rebuild_base_time / N` segundos. Si no hay N libres, el
+  puente espera en una cola y empieza en cuanto los haya. Al terminar: `enabled = True`, resistencia al máximo
+  y los soldados vuelven a `"base"`.
+- Los soldados que iban a usar el puente caído **recalculan su ruta** desde el siguiente vértice. Si no hay otra,
+  se **detienen** ahí (siguen en `"transit"`) y reintentan cuando se reconstruya un puente.
+
+Lecturas nuevas (no cambian nada):
+
+- **`get_rebuilds()`** → lista de dicts `{"edge_id", "time_left", "soldiers"}` de los puentes en reconstrucción.
+- **`get_rebuild_queue()`** → lista de ids de puentes destruidos que esperan soldados.
+- **`get_stopped_soldiers()`** → lista de tuplas `(soldier_id, vertex_id)` de los soldados detenidos sin ruta.
+
+```python
+for e in game.get_elevated_edges():
+    if e.is_bridge:
+        color = RED if not e.enabled else GREEN
+        draw_line(positions[e.a], positions[e.b], color)
+        draw_text(f"{e.current_resistance}/{e.max_resistance}")
+
+for item in game.get_rebuilds():
+    show_text(f"Reconstruyendo {item['edge_id']}: faltan {item['time_left']:.1f} s")
+```
+
 ### Fin de la partida (Fab)
 
 Se decide solo, dentro de `update(dt)`. Mientras se juega `get_result()` es `None`; al terminar vale:
