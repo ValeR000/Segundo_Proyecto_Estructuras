@@ -44,3 +44,5 @@ class Tower:  # Una torre con hasta 3 cupos: soldados presentes + soldados en ca
             raise NotFoundError(soldier_id)
         
         self.soldiers.remove(soldier_id)
+
+#PODER CONSULTAR CADA SEGUNDO EN QUE COORDENADA ESTA EL SOLDADO
