@@ -164,22 +164,17 @@ class TestPlanDefense(unittest.TestCase):  # plan_defense, replanificar y prepar
         self.assertEqual(soldier.status, "base")
         self.assertEqual(soldier.location_id, "B")
 
-    def test_replan_reserved_soldier_raises_and_keeps_state(self):
+    def test_replan_reserved_soldier_order_cancelled(self):
+        # Antes de iniciar nadie se ha movido: la orden se cancela y el soldado sigue en la base (D103)
         soldier = self.game.soldiers["infantry_2"]
         self.game.towers["T2"].reserve("infantry_2")
-        soldier.status = "transit"
-        soldier.location_id = None
-        previous_proposal = self.game.get_proposal()
 
         self.game.elevated_graph.disable_edge("e2")
-        with self.assertRaises(InvalidOperationError) as error:
-            self.game.plan_defense()
+        self.game.plan_defense()
 
-        self.assertEqual(error.exception.args, ("T2",))
-        self.assertEqual(sorted(self.game.towers), ["T1", "T2"])
-        self.assertEqual(self.game.towers["T2"].reserved, ["infantry_2"])
-        self.assertIs(self.game.get_proposal(), previous_proposal)
-        self.assertEqual(soldier.status, "transit")
+        self.assertEqual(sorted(self.game.towers), ["T1"])
+        self.assertEqual(soldier.status, "base")
+        self.assertEqual(soldier.location_id, "B")
 
     def test_prepare_start_without_towers_raises(self):
         game = Simulation()

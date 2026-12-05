@@ -180,6 +180,17 @@ Aquí solo una línea por decisión.
 - D93 — `select_towers` en `towers.py` (S(p) = C(p)/(1 + D_T/d0)); `plan_defense()` en `simulation.py`.
 - D94 — Torre que desaparece: presentes a la base; con reservados, error y nada cambia.
 - D95 — `prepare_start()`: chequeo previo al inicio; lo llamará la línea `# VAL:` del `start()` de Fab.
+- D96 — Grafo dinámico: agregar y quitar vértices y aristas en GE y GM; para cambiar un dato se quita y se agrega.
+- D97 — Quitar un vértice quita también sus aristas.
+- D98 — La base no se puede quitar (`InvalidOperationError(base_id)`).
+- D99 — Entrada y salida se pueden quitar; al iniciar se exigen y se recalcula la ruta (`route_outdated`).
+- D100 — Cualquier edición cancela todas las órdenes pendientes; el soldado se queda donde estaba.
+- D101 — Quitar un vértice con torre: sus presentes vuelven a la base y la torre se borra.
+- D102 — `preview_edit()` avisa antes del cambio a quién afectaría.
+- D103 — `plan_defense()` cancela las órdenes hacia torres que desaparecen (modifica D94).
+- D104 — PENDIENTE al fusionar: cancelar también `self.trips` / `self.flights` y devolver al soldado a su origen.
+- D105 — Sin escenario: `InvalidOperationError("scenario")` en todos lados (modifica D93).
+- D106 — Loader: `build_elevated_vertex/edge` y `build_maze_vertex/edge` reutilizables.
 
 ---
 
@@ -234,7 +245,8 @@ Segundo_Proyecto_Estructuras/
     ├── __init__.py
     ├── test_dijkstra.py   → Dijkstra, path y load_scenario (Partes 7.1 y 7.2)
     ├── test_prim.py       → Prim y D_T con path (Parte 9)
-    └── test_towers.py     → select_towers, plan_defense y prepare_start (Parte 10)
+    ├── test_towers.py     → select_towers, plan_defense y prepare_start (Parte 10)
+    └── test_dynamic.py    → grafo dinámico (Parte 13)
 ```
 
 Las demás carpetas hoja contienen solo `.gitkeep`.
@@ -506,7 +518,34 @@ Las demás carpetas hoja contienen solo `.gitkeep`.
 - **Dónde:** `backend/algorithms/towers.py`, `backend/simulation/simulation.py`, `docs/guia_front.md`,
   `tests/test_towers.py`, `DESICIONES.md`.
 - **Por qué:** Parte 10 pedida por Val. `python -m unittest discover tests -v`: 19 de 19 pasan.
-- **Abierto:** nadie pone todavía `proposal_outdated` en `True` (lo hará el grafo dinámico).
+- **Abierto:** nadie pone todavía `proposal_outdated` en `True` (lo hará el grafo dinámico; resuelto en la Parte 13).
+- **Estado:** sin commit; pendiente de aprobación de Val.
+
+### 2026-12-05 — Parte 13: grafo dinámico (solo antes de iniciar)
+- **Qué:**
+  - `graph.py`: `remove_edge(edge_id)` y `remove_vertex(vertex_id)`. `EG.py`: no deja quitar la base.
+    `MG.py`: al quitar la entrada o la salida, `entrance_id` / `exit_id` vuelven a `None`.
+  - `loader.py`: `build_elevated_vertex`, `build_elevated_edge`, `build_maze_vertex`,
+    `build_maze_edge` (las usan `_build_*` y `Simulation`), con la aprobación de Val.
+  - `simulation.py`: los 8 métodos de edición, `preview_edit()`, atributo `route_outdated` (se
+    reinicia en `load_scenario`), `prepare_start()` recalcula la ruta si hace falta, `plan_defense()`
+    cancela órdenes en vez de dar error y usa `InvalidOperationError("scenario")`. Ayudantes privados
+    `_check_editable`, `_pending_orders`, `_cancel_orders`, `_remove_tower`, `_after_edit`.
+  - `docs/guia_front.md` actualizada. `tests/test_dynamic.py` (8 pruebas); en `test_towers.py` la
+    prueba del soldado reservado ahora espera la orden cancelada.
+  - Registradas D96–D106; D66 implementada; D93 y D94 modificadas.
+- **Dónde:** `backend/graphs/`, `backend/loader/loader.py`, `backend/simulation/simulation.py`,
+  `docs/guia_front.md`, `tests/`, `DESICIONES.md`.
+- **Por qué:** Parte 13 pedida por Val. `python -m unittest discover tests -v`: 27 de 27 pasan.
+- **Estado:** sin commit; pendiente de aprobación de Val.
+
+### 2026-12-05 — D104 ampliada (sin código)
+- **Qué:** D104 ahora dice que, al cancelar una orden en `backendF`, además de borrar el viaje o vuelo
+  hay que devolver al soldado a su origen (status según el lugar; si era torre, a `tower.soldiers`, o
+  a la base si la torre ya no existe o está llena). Anotado que `"helipad"` no es un estado válido de
+  `Soldier` hoy.
+- **Dónde:** `DESICIONES.md`.
+- **Por qué:** Pedido de Val: el `_board()` de Fab saca al soldado de su lugar al dar la orden.
 - **Estado:** sin commit; pendiente de aprobación de Val.
 
 ---

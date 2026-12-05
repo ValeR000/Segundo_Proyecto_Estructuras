@@ -87,4 +87,25 @@ class Graph:  # Guarda vetices y aristas y permite agregarlos, buscarlos y recor
         
         edge.enabled = False
 
+    def remove_edge(self, edge_id): #quita una arista del grafo (grafo dinamico, solo antes de iniciar)
+
+        edge = self.get_edge(edge_id) #NotFoundError si no existe; hasta aqui nada cambia
+
+        self.vertices[edge.a].connections.remove(edge) #el mismo objeto esta en los dos extremos (D8)
+        self.vertices[edge.b].connections.remove(edge)
+        del self.edges[edge_id]
+
+    def remove_vertex(self, vertex_id): #quita un vertice y todas sus aristas
+
+        vertex = self.get_vertex(vertex_id) #NotFoundError si no existe; hasta aqui nada cambia
+
+        edge_ids = [] #se copian los ids antes: remove_edge cambia la lista connections mientras se recorre
+        for edge in vertex.connections:
+            edge_ids.append(edge.id)
+
+        for edge_id in edge_ids:
+            self.remove_edge(edge_id)
+
+        del self.vertices[vertex_id]
+
     #La idea es usar solo una clase grafo que va a tener todos los atributos comunes de los dos grafos y que las clases de cada grafo hereden de esta

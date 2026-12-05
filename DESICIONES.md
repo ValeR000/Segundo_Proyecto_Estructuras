@@ -762,7 +762,7 @@
 - **Alternativas descartadas:** *Editar durante la simulación:* rompe "las torres no se reubican" y
   "las conexiones del laberinto no se destruyen".
 - **Afecta:** `backend/graphs/`, inicio de `Simulation`, `frontend/`.
-- **Estado:** pendiente de Val, todavía sin implementar.
+- **Estado:** implementado el 2026-12-05 (D96–D106).
 
 ### D67 — El grafo dinámico lo implementa Val en `backend/graphs/`
 - **Fecha:** 2026-12-03
@@ -1073,6 +1073,7 @@
 - **Alternativas descartadas:** *Todo dentro de `simulation.py`.*
 - **PENDIENTE:** revisar al fusionar `backendF` si conviene moverlo todo a `simulation.py`.
 - **Afecta:** `backend/algorithms/towers.py`, `Simulation`, `tests/test_towers.py`.
+- **Modificada por:** D105 (sin escenario → `InvalidOperationError("scenario")`).
 
 ### D94 — Torres que desaparecen al replanificar
 - **Fecha:** 2026-12-05
@@ -1084,6 +1085,7 @@
 - **Alternativas descartadas:** *Cancelar las reservas y devolver a los soldados en camino:* tocaría
   la lógica de traslados de Fab.
 - **Afecta:** `Simulation.plan_defense`, `Soldier.status`, `Tower`.
+- **Modificada por:** D103 (con reservados ya no da error: se cancela la orden).
 
 ### D95 — `prepare_start()`: chequeo previo al inicio
 - **Fecha:** 2026-12-05
@@ -1093,11 +1095,131 @@
 - **Motivo:** Un solo lugar para todo lo previo al inicio (D68), sin tocar el código de Fab.
 - **Afecta:** `Simulation`, línea `# VAL:` del `start()` de Fab.
 
+> D96–D106: grafo dinámico, solo antes de iniciar (Parte 13, 2026-12-05).
+
+### D96 — Ediciones permitidas: agregar y quitar vértices y aristas
+- **Fecha:** 2026-12-05
+- **Decisión:** En GE y GM se pueden agregar y quitar vértices y aristas. Para cambiar un dato (peso,
+  tipo, entrada, salida) se quita el elemento y se vuelve a agregar. En `Simulation`:
+  `add_elevated_vertex(data)`, `add_elevated_edge(data)`, `add_maze_vertex(data)`,
+  `add_maze_edge(data)` (`data` con las mismas claves del JSON) y `remove_elevated_vertex(id)`,
+  `remove_elevated_edge(id)`, `remove_maze_vertex(id)`, `remove_maze_edge(id)`. En los grafos:
+  `Graph.remove_edge(edge_id)` y `Graph.remove_vertex(vertex_id)` (`NotFoundError` si no existe).
+  Sin escenario → `InvalidOperationError("scenario")`; con la simulación empezada →
+  `InvalidOperationError("started")`. Si falla algo, nada cambia.
+- **Motivo:** Dos operaciones por grafo cubren todos los cambios y reutilizan las validaciones que ya
+  hacen `ElevatedGraph` y `MazeGraph` al agregar.
+- **Alternativas descartadas:** *Modificar atributos sueltos:* cada atributo necesitaría su propia
+  validación, repetida de `add_vertex` / `add_edge`.
+- **Afecta:** `backend/graphs/`, `Simulation`, `docs/guia_front.md`.
+
+### D97 — Quitar un vértice quita también sus aristas
+- **Fecha:** 2026-12-05
+- **Decisión:** `remove_vertex` quita primero todas sus aristas (de `edges` y de las `connections` de
+  ambos extremos) y luego el vértice.
+- **Motivo:** Una arista no puede quedar apuntando a un vértice que ya no existe.
+- **Alternativas descartadas:** *Exigir que se quiten antes:* más pasos para el usuario sin ganar nada.
+- **Afecta:** `backend/graphs/graph.py`.
+
+### D98 — La base no se puede quitar
+- **Fecha:** 2026-12-05
+- **Decisión:** `ElevatedGraph.remove_vertex` de la base → `InvalidOperationError(base_id)`.
+- **Motivo:** Ahí viven los soldados y los helicópteros.
+- **Alternativas descartadas:** *Permitir mover la base:* habría que mover soldados y helicópteros.
+- **Afecta:** `backend/graphs/EG.py`.
+
+### D99 — Entrada y salida se pueden quitar; se exigen al iniciar
+- **Fecha:** 2026-12-05
+- **Decisión:** Al quitar la entrada o la salida, `entrance_id` / `exit_id` vuelven a `None`
+  (`add_vertex` ya impide que haya dos). Toda edición pone `route_outdated = True` (atributo nuevo,
+  se reinicia en `load_scenario`). En `prepare_start()`, si `route_outdated`: sin entrada o sin
+  salida → `InvalidOperationError("entrance"/"exit")`; corre `dijkstra` + `path` con `convoy_weight`
+  (`NotFoundError(exit_id)` si no hay camino), guarda `convoy_route`, pone el convoy en la entrada
+  nueva (anterior = `None`) y `route_outdated = False`.
+- **Motivo:** Mientras se edita, el laberinto puede quedar sin entrada un momento (D68); se exige
+  solo al iniciar.
+- **Alternativas descartadas:** *Prohibir quitarlas:* no se podría cambiar la entrada ni la salida.
+- **Afecta:** `backend/graphs/MG.py`, `Simulation.prepare_start`.
+
+### D100 — Cualquier edición cancela todas las órdenes pendientes
+- **Fecha:** 2026-12-05
+- **Decisión:** Si una edición sale bien, se cancelan las reservas de todas las torres. El soldado se
+  queda donde estaba: antes de iniciar nadie se ha movido.
+- **Motivo:** Cualquier cambio en el grafo puede dejar sin camino una orden ya dada.
+- **Alternativas descartadas:**
+  - *Mandarlos a la base:* no se han movido; no hace falta.
+  - *Cancelar solo las órdenes hacia la torre quitada:* dejaría rutas rotas por otras ediciones.
+- **Afecta:** `Simulation`, `Tower.reserved`.
+
+### D101 — Quitar un vértice con torre
+- **Fecha:** 2026-12-05
+- **Decisión:** Sus soldados presentes vuelven a la base (`status = "base"`, `location_id` = base) y la
+  torre se borra de `self.towers`.
+- **Motivo:** La misma regla que una torre que desaparece al replanificar (D94).
+- **Afecta:** `Simulation.remove_elevated_vertex`.
+
+### D102 — El aviso sale antes del cambio: `preview_edit()`
+- **Fecha:** 2026-12-05
+- **Decisión:** `preview_edit(vertex_id=None)` no cambia nada y devuelve `{"cancelled_orders": [ids
+  de soldados con orden pendiente], "back_to_base": [ids de soldados presentes en la torre de
+  vertex_id]}`.
+- **Motivo:** El usuario decide con la información antes de perder órdenes.
+- **Alternativas descartadas:** *Avisar después del cambio:* ya no se puede deshacer.
+- **Afecta:** `Simulation`, `docs/guia_front.md`.
+
+### D103 — `plan_defense()` cancela las órdenes hacia torres que desaparecen
+- **Fecha:** 2026-12-05
+- **Decisión:** Si una torre que desaparece tiene soldados reservados, se cancela la orden y el
+  soldado se queda donde estaba (antes daba error, D94). Los presentes siguen volviendo a la base.
+- **Motivo:** La misma regla que el grafo dinámico (D100); antes de iniciar nadie se ha movido.
+- **Alternativas descartadas:** *Mantener el error de D94:* el usuario tendría que deshacer órdenes a mano.
+- **Modifica:** D94.
+- **Afecta:** `Simulation.plan_defense`, `tests/test_towers.py`.
+
+### D104 — Al fusionar `backendF`: cancelar también viajes y vuelos
+- **Fecha:** 2026-12-05
+- **Decisión:** PENDIENTE al fusionar: al cancelar órdenes, borrar también el viaje en `self.trips` o
+  el vuelo en `self.flights` (y liberar el helicóptero), sin cambiar código de Fab.
+- **Ampliación (2026-12-05):** en `backendF`, el `_board()` de Fab saca al soldado de su torre y pone
+  `status = "transit"` y `location_id = None`. Por eso, al cancelar una orden, además de borrar el
+  viaje o el vuelo, hay que devolver al soldado a su origen:
+  - Origen: `trip["vertices"][0]` en un viaje terrestre, o el vértice de recogida (pickup) del vuelo.
+  - `location_id` = ese origen y `status` según el lugar: `"base"`, `"tower"` o `"helipad"`.
+  - Si el origen era una torre: volver a meterlo en `tower.soldiers`. Si esa torre ya no existe o
+    está llena, va a la base (`status = "base"`, `location_id` = base).
+- **Ojo:** hoy `Soldier` solo acepta los estados `"base"`, `"tower"`, `"transit"` y `"rebuilding"`
+  (D36); `"helipad"` no existe. Revisar al fusionar si Fab lo agregó o si se usa otro estado.
+- **Motivo:** Hoy solo se cancela la reserva en `Tower`; en `backendF` las órdenes también viven en
+  `trips` / `flights` y el soldado ya salió de su lugar. Sin devolverlo quedaría en tránsito para siempre.
+- **Afecta:** `Simulation._cancel_orders` (al fusionar), `Soldier.status`, `Tower.soldiers`.
+
+### D105 — Error "no hay escenario" unificado: `InvalidOperationError("scenario")`
+- **Fecha:** 2026-12-05
+- **Decisión:** Sin escenario cargado, todos los métodos lanzan `InvalidOperationError("scenario")`,
+  igual que Fab. Cambia el `NotFoundError("scenario")` de `plan_defense` (D93).
+- **Motivo:** Un solo error para el mismo caso; el front lo maneja igual en todos lados.
+- **Alternativas descartadas:** *Dejar `NotFoundError` en `plan_defense`:* dos errores para lo mismo.
+- **Modifica:** D93.
+- **Afecta:** `Simulation`, `docs/guia_front.md`.
+
+### D106 — El loader expone cuatro funciones para construir un vértice o una arista
+- **Fecha:** 2026-12-05
+- **Decisión:** `build_elevated_vertex(item)`, `build_elevated_edge(item)`, `build_maze_vertex(item)`
+  y `build_maze_edge(item)` en `loader.py`: revisan las claves (`InvalidDataError(clave)`) y crean el
+  objeto. `_build_elevated_graph` y `_build_maze_graph` pasan a usarlas (mismo comportamiento).
+  `Simulation` las usa para las ediciones.
+- **Motivo:** El grafo dinámico recibe los mismos dicts que el JSON; así no se repite la construcción.
+- **Alternativas descartadas:**
+  - *Funciones nuevas sin tocar las viejas:* la construcción quedaría repetida.
+  - *Construir en `simulation.py`:* la lógica del loader quedaría fuera de él.
+- **Afecta:** `backend/loader/loader.py`, `Simulation`.
+
 ---
 
 ## 2. Decisiones pendientes
 
-- Grafo dinámico (D66–D68): pendiente de Val, todavía sin implementar.
+- Al fusionar `backendF`: al cancelar órdenes, borrar también `self.trips` / `self.flights`,
+  liberar el helicóptero y devolver al soldado a su origen (D104).
 - Navegación reactiva del convoy: `choose_next_edge` (D72), de Val.
 - Versión de Python y de Pygame; si se crea `requirements.txt`.
 - Idioma de la documentación en `docs/` (manuales, reporte de IA).

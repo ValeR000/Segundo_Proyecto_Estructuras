@@ -50,6 +50,16 @@ class MazeGraph(Graph):  # Graph con las reglas de GM: una entrada, una salida y
             
         super().add_edge(edge)
 
+    def remove_vertex(self, vertex_id):
+
+        super().remove_vertex(vertex_id) #si falla, lanza el error antes de tocar entrance_id / exit_id
+
+        if vertex_id == self.entrance_id: #sin entrada ni salida se puede editar; al iniciar se exigen
+            self.entrance_id = None
+
+        elif vertex_id == self.exit_id:
+            self.exit_id = None
+
     def get_entrance(self):
 
         if self.entrance_id is None:

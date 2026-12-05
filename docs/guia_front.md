@@ -239,13 +239,32 @@ Formato: **método** — tipo de error — dato que trae → mensaje sugerido.
 
 - `InvalidOperationError` — `"defense"`
   → "No se puede cambiar la defensa con la simulación ya empezada."
-- `NotFoundError` — `"scenario"`
+- `InvalidOperationError` — `"scenario"`
   → "Primero carga un escenario."
-- `InvalidOperationError` — id de una torre
-  → "La torre {dato} tiene soldados en camino; espera a que lleguen para replanificar."
+
+**Editar el grafo** (`add_elevated_vertex`, `add_elevated_edge`, `add_maze_vertex`, `add_maze_edge`,
+`remove_elevated_vertex`, `remove_elevated_edge`, `remove_maze_vertex`, `remove_maze_edge`) — si
+falla, el grafo y todo lo demás quedan igual.
+
+- `InvalidOperationError` — `"scenario"`
+  → "Primero carga un escenario."
+- `InvalidOperationError` — `"started"`
+  → "El grafo solo se puede editar antes de iniciar la simulación."
+- `InvalidDataError` — nombre de la clave que falta en `data` (`"x"`, `"walk_time"`...)
+  → "Falta el valor {dato}."
+- **`remove_elevated_vertex`** — `InvalidOperationError` — id de la base
+  → "La base no se puede quitar."
+- **`remove_...`** — `NotFoundError` — id del vértice o de la arista
+  → "No existe {dato}."
+- **`add_...`** — los mismos errores de **Grafos**, **Grafo elevado** y **Grafo del laberinto** de abajo
+  (datos inválidos, id repetido, arista hacia un vértice que no existe, segunda base, entrada o salida).
 
 **Al iniciar la simulación** (el chequeo previo, `prepare_start()`, lo llama el método de inicio):
 
+- `InvalidOperationError` — `"entrance"` o `"exit"` (solo si se editó el grafo)
+  → "El laberinto no tiene {dato}: agrégala antes de iniciar."
+- `NotFoundError` — id de la salida (solo si se editó el grafo)
+  → "No hay camino de la entrada a la salida {dato}."
 - `InvalidOperationError` — `"towers"`
   → "No hay ninguna torre: ningún candidato alcanzable vigila el laberinto."
 - Además, los mismos errores de `plan_defense()` si hay que recalcular la propuesta.
@@ -343,10 +362,51 @@ Existen en el backend. Los de grafos ya pueden salir desde `load_scenario`; el r
   torres que más corredores vigilan (hasta `max_towers`). Crea las torres de inmediato, así que ya
   puedes mandarles soldados antes de iniciar. Se puede llamar de nuevo antes de iniciar: las torres
   que siguen se conservan con sus soldados; si una torre desaparece, sus soldados presentes vuelven
-  a la base. Si una torre que desaparece tiene soldados en camino, da error y no cambia nada.
+  a la base y las órdenes hacia ella se cancelan (el soldado se queda donde estaba).
   Lo que calcula se lee con `get_proposal()`.
 - Al iniciar, la propuesta se recalcula solo si nunca se pidió o si `proposal_outdated` es `True`.
   Sin ninguna torre no se puede iniciar.
+
+#### Editar el grafo (solo antes de iniciar)
+
+`data` es un dict con las mismas claves de un vértice o arista del JSON (ver `docs/esquema_json.md`).
+Para cambiar un dato (un peso, un tipo, la entrada...), quita el elemento y vuelve a agregarlo.
+
+- **`add_elevated_vertex(data)`**, **`add_elevated_edge(data)`** — agregan a GE.
+- **`add_maze_vertex(data)`**, **`add_maze_edge(data)`** — agregan a GM.
+- **`remove_elevated_vertex(id)`**, **`remove_maze_vertex(id)`** — quitan el vértice y todas sus aristas.
+  La base no se puede quitar. La entrada y la salida sí: al iniciar se exige una de cada y un camino.
+- **`remove_elevated_edge(id)`**, **`remove_maze_edge(id)`** — quitan la arista.
+
+Qué pasa con cada edición que sale bien:
+
+- Se cancelan **todas** las órdenes pendientes (soldados reservados en torres). El soldado se queda
+  donde estaba.
+- Si se quitó un vértice con torre, sus soldados presentes vuelven a la base y la torre desaparece.
+- `proposal_outdated` y `route_outdated` quedan en `True`. La propuesta que tenías ya no es la
+  actual: **vuelve a llamar `plan_defense()`** para ver la nueva (si no, se recalcula al iniciar).
+  La ruta del convoy se recalcula al iniciar.
+
+**Aviso antes de confirmar:** `preview_edit(vertex_id=None)` no cambia nada y dice a quién afectaría
+la edición. Pasa el id del vértice si vas a quitar uno.
+
+```python
+preview = game.preview_edit(vertex_id)   # o game.preview_edit() para otras ediciones
+if preview["cancelled_orders"] or preview["back_to_base"]:
+    ok = ask_user("Se cancelarán las órdenes de " + str(preview["cancelled_orders"]) +
+                  " y volverán a la base " + str(preview["back_to_base"]) + ". ¿Continuar?")
+    if not ok:
+        return
+try:
+    game.remove_elevated_vertex(vertex_id)
+except ProjectError as error:
+    show_message(type(error).__name__, error.args[0])
+```
+
+- `"cancelled_orders"`: ids de los soldados con orden pendiente (todas se cancelan).
+- `"back_to_base"`: ids de los soldados presentes en la torre de `vertex_id` (si tiene torre).
+- **`game.route_outdated`** → `True` si se editó el grafo: la ruta de `get_convoy_route()` es la vieja
+  hasta que se inicie. Solo lectura.
 
 ### Pendientes
 

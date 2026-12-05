@@ -83,6 +83,29 @@ def _check_helicopters(helicopters):
         raise InvalidDataError("max_uses")
 
 
+def build_elevated_vertex(item):
+    _check_keys(item, "vertices", EG_VERTEX_KEYS)
+    return Vertex(item["id"], item["x"], item["y"], item["vertex_type"],
+                  item["watch_radius"], item["height"])
+
+
+def build_elevated_edge(item):
+    _check_keys(item, "edges", EG_EDGE_KEYS)
+    return Edge(item["id"], item["a"], item["b"], walk_time=item["walk_time"],
+                moto_time=item["moto_time"], is_bridge=item["is_bridge"],
+                max_resistance=item["max_resistance"])
+
+
+def build_maze_vertex(item):
+    _check_keys(item, "vertices", MG_VERTEX_KEYS)
+    return Vertex(item["id"], item["x"], item["y"], item["vertex_type"])
+
+
+def build_maze_edge(item):
+    _check_keys(item, "edges", MG_EDGE_KEYS)
+    return Edge(item["id"], item["a"], item["b"], length=item["length"], speed=item["speed"])
+
+
 def _build_elevated_graph(block):
     _check_keys(block, "elevated_graph", GRAPH_KEYS)
     _check_list(block, "vertices")
@@ -91,15 +114,10 @@ def _build_elevated_graph(block):
     graph = ElevatedGraph()
 
     for item in block["vertices"]:
-        _check_keys(item, "vertices", EG_VERTEX_KEYS)
-        graph.add_vertex(Vertex(item["id"], item["x"], item["y"], item["vertex_type"],
-                                item["watch_radius"], item["height"]))
+        graph.add_vertex(build_elevated_vertex(item))
 
     for item in block["edges"]:
-        _check_keys(item, "edges", EG_EDGE_KEYS)
-        graph.add_edge(Edge(item["id"], item["a"], item["b"], walk_time=item["walk_time"],
-                            moto_time=item["moto_time"], is_bridge=item["is_bridge"],
-                            max_resistance=item["max_resistance"]))
+        graph.add_edge(build_elevated_edge(item))
 
     graph.get_base()  # NotFoundError("base") si no hay base
     return graph
@@ -113,13 +131,10 @@ def _build_maze_graph(block):
     graph = MazeGraph()
 
     for item in block["vertices"]:
-        _check_keys(item, "vertices", MG_VERTEX_KEYS)
-        graph.add_vertex(Vertex(item["id"], item["x"], item["y"], item["vertex_type"]))
+        graph.add_vertex(build_maze_vertex(item))
 
     for item in block["edges"]:
-        _check_keys(item, "edges", MG_EDGE_KEYS)
-        graph.add_edge(Edge(item["id"], item["a"], item["b"],
-                            length=item["length"], speed=item["speed"]))
+        graph.add_edge(build_maze_edge(item))
 
     graph.get_entrance()  # NotFoundError("entrance")
     graph.get_exit()      # NotFoundError("exit")
