@@ -2,7 +2,7 @@
 from backend.errors import InvalidDataError
 from backend.model.stats import SOLDIER_STATS
 
-STATUSES = ("base", "tower", "transit", "rebuilding")
+STATUSES = ("base", "tower", "transit", "rebuilding", "helipad")
 
 
 class Soldier:  # Un soldado: su costo, daño, alcance y frecuencia salen de la tabla según su tipo.

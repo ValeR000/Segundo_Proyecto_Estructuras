@@ -72,11 +72,42 @@ for e in game.get_elevated_edges():
 - **`get_soldiers()`** → lista de `Soldier`.
 - **`get_helicopters()`** → lista de `Helicopter`.
 - **`get_convoy()`** → el `Convoy`, o `None` si todavía no hay.
+- **`get_convoy_route()`** → la ruta inicial de menor costo del convoy, de la entrada a la salida de GM, como una tupla `(vertices, edges, cost)`, o `None` si no hay escenario:
+  - `vertices` — lista de ids de vértices de GM, en orden entrada → salida.
+  - `edges` — lista de `Edge` de GM, en el mismo orden.
+  - `cost` — número: el costo total de la ruta.
 
 ```python
 convoy = game.get_convoy()
 if convoy is not None:
     print(convoy.current_vertex_id)
+
+route = game.get_convoy_route()
+if route is not None:
+    vertices, edges, cost = route
+    for e in edges:
+        draw_line(positions[e.a], positions[e.b])   # pintar la ruta
+```
+
+### Propuesta de defensa
+
+- **`get_proposal()`** → `None` si todavía no se pidió; si no, un dict:
+  - `"tree_edges"`: ids de las aristas de GE del árbol (MST a pie desde la base). Sirven para pintarlo.
+  - `"towers"`: ids de los vértices de GE elegidos como torre, en el orden en que se eligieron.
+  - `"covered_edges"`: ids de los corredores de GM que vigilan esas torres.
+  - `"total_coverage"`: suma del largo de esos corredores.
+- **`game.proposal_outdated`** → `True` si el grafo se editó después de pedir la propuesta. Úsalo
+  para mostrar el aviso "Editaste el grafo: al iniciar, la propuesta se recalcula". Solo lectura.
+
+```python
+proposal = game.get_proposal()
+if proposal is not None:
+    for edge_id in proposal["tree_edges"]:
+        draw_tree_edge(edge_id)
+    for edge_id in proposal["covered_edges"]:
+        draw_covered_corridor(edge_id)
+if game.proposal_outdated:
+    show_warning("Editaste el grafo: al iniciar, la propuesta se recalcula")
 ```
 
 ### Estado del juego
@@ -126,7 +157,7 @@ if game.get_result() is not None:
 
 - **`id`** — generado al cargar: `infantry_1`, `sniper_1`...
 - **`soldier_type`** — `"infantry"`, `"sniper"` o `"artillery"`.
-- **`status`** — `"base"`, `"tower"`, `"transit"` o `"rebuilding"`.
+- **`status`** — `"base"`, `"tower"`, `"transit"`, `"rebuilding"` o `"helipad"` (Fab: parado en un helipuerto).
 - **`location_id`** — id del vértice de GE donde está.
 - **`cost`, `damage`, `base_range`, `frequency`** — estadísticas fijas según el tipo:
   - infantry: 100, 10, 5, 1
@@ -188,6 +219,69 @@ Formato: **método** — tipo de error — dato que trae → mensaje sugerido.
 - **`set_rebuild_soldiers(n)`** — `InvalidDataError` — `n`
   → "La cantidad de soldados debe ser un entero mayor o igual a 1."
 
+**Reloj (Fab)** — si fallan, nada cambia.
+
+- **`start()`** — `InvalidOperationError` — `"scenario"`
+  → "Primero carga un escenario."
+- **`start()`** — `InvalidOperationError` — `"started"`
+  → "La simulación ya está en marcha."
+- **`start()`** — `InvalidOperationError` — `"rebuild_soldiers"`
+  → "Elige cuántos soldados reconstruyen un puente antes de iniciar."
+- **`start()`** — además, los errores de "Al iniciar la simulación" (más abajo): `start()` hace ese chequeo
+  antes de arrancar.
+- **`update(dt)`** — `InvalidDataError` — el `dt` recibido
+  → error de programación del front: `dt` debe ser un número ≥ 0 (segundos, no milisegundos).
+
+**Compra de soldados (Fab)** — si falla, no se crea el soldado ni se cobra nada.
+
+- **`buy_soldier(soldier_type)`** — `InvalidOperationError` — `"scenario"`
+  → "Primero carga un escenario."
+- **`buy_soldier(soldier_type)`** — `InvalidOperationError` — `"result"`
+  → "La partida ya terminó."
+- **`buy_soldier(soldier_type)`** — `InvalidDataError` — el tipo recibido
+  → "Tipo de soldado inválido: {dato}."
+- **`buy_soldier(soldier_type)`** — `InvalidOperationError` — el tipo (`"infantry"`, `"sniper"`, `"artillery"`)
+  → "No alcanza el presupuesto para comprar {dato}."
+
+**Alcance (Fab)**
+
+- **`effective_range(base_range, beta, height)`** (en `backend/model/stats.py`) — `InvalidDataError` — el valor
+  que no es un número ≥ 0 → error de programación: revisa los datos que le pasas.
+
+**Helicópteros (Fab)** — si falla, nada cambia (ni dinero, ni usos, ni soldados).
+
+- **`send_helicopter(...)`** — `InvalidOperationError` — `"scenario"` / `"result"`
+  → "Primero carga un escenario." / "La partida ya terminó."
+- **`send_helicopter(...)`** — `NotFoundError` — id del helicóptero, del vértice o del soldado
+  → "No existe {dato}."
+- **`send_helicopter(...)`** — `InvalidOperationError` — id del helicóptero
+  → "El helicóptero {dato} está volando o ya no tiene usos."
+- **`send_helicopter(...)`** — `InvalidDataError` — la cantidad de soldados (o lo que se pasó si no es una lista)
+  → "Elige de 1 a 4 soldados distintos."
+- **`send_helicopter(...)`** — `InvalidOperationError` — id del vértice de recogida o destino
+  → "{dato} no sirve para este vuelo (recogida: base, torre o helipuerto; destino: torre o helipuerto; distintos)."
+- **`send_helicopter(...)`** — `InvalidOperationError` — id del soldado
+  → "El soldado {dato} no está libre en el punto de recogida."
+- **`send_helicopter(...)`** — `InvalidOperationError` — `"budget"`
+  → "No alcanza el presupuesto para el vuelo."
+- **`get_helicopter_position` / `get_helicopter_passengers`** — `NotFoundError` — id del helicóptero.
+
+**Traslados a pie y en moto (Fab)** — si falla, nada cambia.
+
+- **`send_on_foot` / `send_by_motorcycle`** — `InvalidOperationError` — `"scenario"` / `"result"`
+  → "Primero carga un escenario." / "La partida ya terminó."
+- **`send_on_foot` / `send_by_motorcycle`** — `InvalidDataError` — la cantidad (o lo que se pasó si no es una lista)
+  → "A pie va 1 soldado; en moto, 1 o 2 distintos."
+- **`send_on_foot` / `send_by_motorcycle`** — `NotFoundError` — id del soldado o del destino
+  → "No existe {dato}."
+- **`send_on_foot` / `send_by_motorcycle`** — `InvalidOperationError` — id del soldado
+  → "El soldado {dato} no está libre o no está en el mismo lugar que su compañero."
+- **`send_on_foot` / `send_by_motorcycle`** — `InvalidOperationError` — id del destino
+  → "{dato} no sirve como destino (debe ser base, torre o helipuerto distinto del origen) o la torre no tiene cupo."
+- **`send_on_foot` / `send_by_motorcycle`** — `NotFoundError` — id del destino (sin ruta para ese medio)
+  → "No hay camino hasta {dato} con ese medio."
+- **`get_soldier_position`** — `NotFoundError` — id del soldado.
+
 **`load_scenario(data)`** — si falla, el escenario anterior queda igual.
 
 - `InvalidOperationError` — `"scenario"`
@@ -200,7 +294,43 @@ Formato: **método** — tipo de error — dato que trae → mensaje sugerido.
   → "El convoy debe tener al menos una máquina."
 - `NotFoundError` — `"base"`, `"entrance"` o `"exit"`
   → "El escenario no tiene {dato}."
+- `NotFoundError` — id del vértice de salida
+  → "No hay camino de la entrada a la salida {dato}."
 - Además, cualquier error de **Grafos**, **Grafo elevado** o **Grafo del laberinto** de la lista de abajo (vértice o arista inválidos, ids repetidos, aristas hacia vértices que no existen). El dato es el id del vértice o arista.
+
+**`plan_defense()`** — si falla, las torres y la propuesta quedan igual.
+
+- `InvalidOperationError` — `"defense"`
+  → "No se puede cambiar la defensa con la simulación ya empezada."
+- `InvalidOperationError` — `"scenario"`
+  → "Primero carga un escenario."
+
+**Editar el grafo** (`add_elevated_vertex`, `add_elevated_edge`, `add_maze_vertex`, `add_maze_edge`,
+`remove_elevated_vertex`, `remove_elevated_edge`, `remove_maze_vertex`, `remove_maze_edge`) — si
+falla, el grafo y todo lo demás quedan igual.
+
+- `InvalidOperationError` — `"scenario"`
+  → "Primero carga un escenario."
+- `InvalidOperationError` — `"started"`
+  → "El grafo solo se puede editar antes de iniciar la simulación."
+- `InvalidDataError` — nombre de la clave que falta en `data` (`"x"`, `"walk_time"`...)
+  → "Falta el valor {dato}."
+- **`remove_elevated_vertex`** — `InvalidOperationError` — id de la base
+  → "La base no se puede quitar."
+- **`remove_...`** — `NotFoundError` — id del vértice o de la arista
+  → "No existe {dato}."
+- **`add_...`** — los mismos errores de **Grafos**, **Grafo elevado** y **Grafo del laberinto** de abajo
+  (datos inválidos, id repetido, arista hacia un vértice que no existe, segunda base, entrada o salida).
+
+**Al iniciar la simulación** (el chequeo previo, `prepare_start()`, lo llama `start()`; si falla, no inicia):
+
+- `InvalidOperationError` — `"entrance"` o `"exit"` (solo si se editó el grafo)
+  → "El laberinto no tiene {dato}: agrégala antes de iniciar."
+- `NotFoundError` — id de la salida (solo si se editó el grafo)
+  → "No hay camino de la entrada a la salida {dato}."
+- `InvalidOperationError` — `"towers"`
+  → "No hay ninguna torre: ningún candidato alcanzable vigila el laberinto."
+- Además, los mismos errores de `plan_defense()` si hay que recalcular la propuesta.
 
 ### Los que te llegarán cuando `Simulation` tenga más acciones
 
@@ -288,15 +418,260 @@ Existen en el backend. Los de grafos ya pueden salir desde `load_scenario`; el r
 
 ### Listos
 
-- **`load_scenario(data)`** — recibe el dict del JSON ya leído y reemplaza todo: grafos, soldados iniciales en la base, helicópteros en la base, convoy en la entrada, torres vacías, presupuesto disponible = `initial_budget`, reservado = 0, reloj en 0, `get_result()` en `None`. Solo antes de empezar. Si algo falla, no cambia nada.
+- **`load_scenario(data)`** — recibe el dict del JSON ya leído y reemplaza todo: grafos, soldados iniciales en la base, helicópteros en la base, convoy en la entrada, torres vacías, presupuesto disponible = `initial_budget`, reservado = 0, reloj en 0, `get_result()` en `None`, sin vuelos, traslados ni reconstrucciones. Además calcula la ruta inicial del convoy (`get_convoy_route()`); si no hay camino de la entrada a la salida, rechaza toda la carga. Solo antes de empezar. Si algo falla, no cambia nada.
 - **`set_rebuild_soldiers(n)`** — fija cuántos soldados salen de la base a reconstruir un puente. Solo antes de empezar; `n` entero ≥ 1.
+
+- **`plan_defense()`** — calcula la propuesta de defensa: el árbol a pie desde la base (Prim) y las
+  torres que más corredores vigilan (hasta `max_towers`). Crea las torres de inmediato, así que ya
+  puedes mandarles soldados antes de iniciar. Se puede llamar de nuevo antes de iniciar: las torres
+  que siguen se conservan con sus soldados; si una torre desaparece, sus soldados presentes vuelven
+  a la base y las órdenes hacia ella se cancelan, incluidos los traslados y vuelos que iban a esa
+  torre (el soldado vuelve al lugar de donde salía; ver "Qué pasa con cada edición").
+  Lo que calcula se lee con `get_proposal()`.
+- Al iniciar, la propuesta se recalcula solo si nunca se pidió o si `proposal_outdated` es `True`.
+  Sin ninguna torre no se puede iniciar.
+
+#### Editar el grafo (solo antes de iniciar)
+
+`data` es un dict con las mismas claves de un vértice o arista del JSON (ver `docs/esquema_json.md`).
+Para cambiar un dato (un peso, un tipo, la entrada...), quita el elemento y vuelve a agregarlo.
+
+- **`add_elevated_vertex(data)`**, **`add_elevated_edge(data)`** — agregan a GE.
+- **`add_maze_vertex(data)`**, **`add_maze_edge(data)`** — agregan a GM.
+- **`remove_elevated_vertex(id)`**, **`remove_maze_vertex(id)`** — quitan el vértice y todas sus aristas.
+  La base no se puede quitar. La entrada y la salida sí: al iniciar se exige una de cada y un camino.
+- **`remove_elevated_edge(id)`**, **`remove_maze_edge(id)`** — quitan la arista.
+
+Qué pasa con cada edición que sale bien:
+
+- Se cancelan **todas** las órdenes pendientes: reservas en torres, traslados a pie o en moto y vuelos
+  de helicóptero. Como todavía no se ha iniciado, nadie se había movido:
+  - el soldado vuelve al lugar de donde salía (`status` `"base"`, `"tower"` o `"helipad"`). Si salía de una
+    torre que ya no existe o está llena, o de un helipuerto que se quitó, vuelve a la base;
+  - se liberan los cupos reservados en la torre destino;
+  - en un vuelo, el dinero reservado vuelve a `available`, el helicóptero queda libre en la base y el uso
+    no se gasta.
+- Si se quitó un vértice con torre, sus soldados presentes vuelven a la base y la torre desaparece.
+- `proposal_outdated` y `route_outdated` quedan en `True`. La propuesta que tenías ya no es la
+  actual: **vuelve a llamar `plan_defense()`** para ver la nueva (si no, se recalcula al iniciar).
+  La ruta del convoy se recalcula al iniciar.
+
+**Aviso antes de confirmar:** `preview_edit(vertex_id=None)` no cambia nada y dice a quién afectaría
+la edición. Pasa el id del vértice si vas a quitar uno.
+
+```python
+preview = game.preview_edit(vertex_id)   # o game.preview_edit() para otras ediciones
+if preview["cancelled_orders"] or preview["back_to_base"]:
+    ok = ask_user("Se cancelarán las órdenes de " + str(preview["cancelled_orders"]) +
+                  " y volverán a la base " + str(preview["back_to_base"]) + ". ¿Continuar?")
+    if not ok:
+        return
+try:
+    game.remove_elevated_vertex(vertex_id)
+except ProjectError as error:
+    show_message(type(error).__name__, error.args[0])
+```
+
+- `"cancelled_orders"`: ids de los soldados con orden pendiente: reservados en torres, en traslados o en
+  vuelos (todas se cancelan).
+- `"back_to_base"`: ids de los soldados presentes en la torre de `vertex_id` (si tiene torre).
+- **`game.route_outdated`** → `True` si se editó el grafo: la ruta de `get_convoy_route()` es la vieja
+  hasta que se inicie. Solo lectura.
+
+### Reloj lógico (Fab)
+
+- **`start()`** — inicia la simulación. Pide un escenario cargado y `set_rebuild_soldiers(n)` antes. Solo una vez.
+  Antes de arrancar recalcula la ruta del convoy si se editó el grafo y la propuesta de defensa si no existe o
+  está vieja (`prepare_start()`); sin ninguna torre no inicia.
+- **`update(dt)`** — llámalo en **cada frame** con los segundos reales del frame. Con Pygame:
+
+```python
+clock = pygame.time.Clock()
+while running:
+    dt = clock.tick(60) / 1000    # tick devuelve milisegundos: pásalo a segundos
+    game.update(dt)               # antes de start() o con el juego terminado no hace nada
+    draw(game)
+```
+
+  Por dentro el reloj avanza en pasos fijos de 0,1 s, así que el resultado es el mismo con cualquier FPS.
+  `get_clock()` sube de 0,1 en 0,1.
+- **`is_running()`** → `True` si ya inició y todavía no hay resultado.
+- Al llegar a 300 s sin derrota, `get_result()` pasa a `"victory_resistance"` y el reloj se detiene.
+  Para jugar otro escenario, crea otro `Simulation()`.
+
+### Compra de soldados y presupuesto (Fab)
+
+- **`buy_soldier(soldier_type)`** → id del soldado nuevo (`"infantry_2"`...). `soldier_type` es `"infantry"`,
+  `"sniper"` o `"artillery"`. El soldado aparece en la base y su costo (100, 300 o 500) sale del
+  presupuesto disponible. Se puede comprar antes y durante la batalla; no con la partida terminada.
+
+```python
+try:
+    new_id = game.buy_soldier("sniper")
+except ProjectError as error:
+    show_message(type(error).__name__, error.args[0])
+```
+
+- **`get_budget()`** → `{"available", "reserved"}`:
+  - `available`: lo que se puede gastar ya.
+  - `reserved`: dinero apartado para vuelos de helicóptero autorizados que aún no terminan (tarea 6).
+    No se puede usar para comprar.
+- Cada máquina destruida suma su recompensa (tank 150, truck 100, robot 50) al disponible, una sola vez.
+
+### Combate (Fab)
+
+El combate es **automático**: ocurre dentro de `update(dt)`, no hay que llamar nada. Lo que el front ve cambiar:
+
+- `Machine.current_hp` baja y `is_alive()` pasa a `False` cuando una máquina es destruida.
+- `get_budget()["available"]` sube con la recompensa de cada máquina destruida (una sola vez).
+
+Reglas, por si quieres explicarlas en pantalla:
+
+- Solo atacan los soldados **presentes** en una torre (`Tower.soldiers`); los que van en camino no.
+- Un soldado ataca desde el paso siguiente a su llegada y luego cada: infantería 1 s, francotirador 2 s, artillero 5 s.
+- Infantería y francotirador atacan a la máquina viva con menos vida (empate: menor id en orden de texto).
+  El artillero daña a todas las vivas a su alcance.
+- Si no hay máquinas a su alcance, el soldado espera listo y dispara en cuanto el convoy entre.
+
+Para **dibujar el alcance** de un soldado (un círculo alrededor de la torre):
+
+```python
+from backend.model.stats import effective_range
+
+tower_vertex = positions_by_id[tower.vertex_id]        # el Vertex de GE de la torre
+reach = effective_range(soldier.base_range, game.parameters["beta"], tower_vertex.height)
+draw_circle(tower_vertex.x, tower_vertex.y, reach)
+```
+
+### Movimiento del convoy (Fab)
+
+El convoy se mueve **solo** dentro de `update(dt)`, desde el primer paso de la batalla. Cada corredor tarda
+`longitud / velocidad` segundos y no cambia de dirección a mitad de camino. Por ahora sigue la ruta de
+`get_convoy_route()`; cuando Valery termine la navegación reactiva, elegirá el corredor en cada intersección.
+
+- **`get_convoy_position()`** → `(x, y)` del convoy **ahora mismo**, también en medio de un corredor (en línea
+  recta entre sus extremos). `None` sin escenario. Úsalo para dibujar el convoy en cada frame.
+- `convoy.current_vertex_id` es el último vértice al que **llegó** (mientras recorre un corredor sigue siendo
+  el de salida del corredor); `convoy.previous_vertex_id` es el anterior.
+- Las torres atacan según esa posición real.
+
+```python
+pos = game.get_convoy_position()
+if pos is not None:
+    draw_convoy(pos[0], pos[1])
+```
+
+### Helicópteros (Fab)
+
+- **`send_helicopter(helicopter_id, soldier_ids, pickup_id, destination_id)`** — ordena un vuelo con 1 a 4
+  soldados (lista de ids). Antes o durante la batalla; no con la partida terminada.
+  - **Recogida** (`pickup_id`): la base, una torre construida o un helipuerto. Los soldados deben estar ahí y
+    libres (`status` `"base"`, `"tower"` o `"helipad"`). Si el helicóptero está en otro lugar, primero vuela vacío
+    hasta la recogida.
+  - **Destino** (`destination_id`): una torre construida o un helipuerto.
+  - Al ordenarlo: se reserva el costo (sale de `available` y pasa a `reserved`), se gasta un uso, el helicóptero
+    queda ocupado (`available = False`) y los soldados suben de inmediato (`status = "transit"`; si estaban en una
+    torre dejan su cupo y de atacar).
+  - Al llegar a una **torre** bajan los que quepan (cuenta las reservas). Los demás van a la torre con espacio
+    más cercana (empate: menor id); si no caben en ninguna, vuelven a la base.
+  - A un **helipuerto** bajan todos y quedan con `status = "helipad"`.
+  - Al final el helicóptero **siempre regresa a la base**: ahí se gasta el dinero reservado y queda libre.
+    Todo el viaje cuenta como un solo uso.
+- **`get_helicopter_position(helicopter_id)`** → `(x, y)` ahora mismo, también en pleno vuelo. Para dibujarlo.
+- **`get_helicopter_passengers(helicopter_id)`** → lista de ids de los soldados a bordo (`[]` si no vuela).
+
+```python
+try:
+    game.send_helicopter("helicopter_1", ["infantry_1", "sniper_1"], "B", "T1")
+except ProjectError as error:
+    show_message(type(error).__name__, error.args[0])
+
+for heli in game.get_helicopters():
+    x, y = game.get_helicopter_position(heli.id)
+    draw_helicopter(x, y, game.get_helicopter_passengers(heli.id))
+```
+
+### Traslados a pie y en moto (Fab)
+
+Gratis. Los soldados salen del lugar donde están (base, torre o helipuerto) y deben estar libres
+(`status` `"base"`, `"tower"` o `"helipad"`). El destino puede ser la base, una torre construida o un helipuerto,
+distinto del origen. La ruta es la de menor tiempo para ese medio y evita los puentes destruidos.
+
+- **`send_on_foot(soldier_id, destination_id)`** → id del traslado (`"trip_1"`...). Un soldado.
+- **`send_by_motorcycle(soldier_ids, destination_id)`** → id del traslado. Lista con 1 o 2 soldados que estén
+  en el mismo lugar; viajan juntos.
+- Al salir quedan en `"transit"` (si estaban en una torre dejan su cupo y de atacar). Si el destino es una torre,
+  debe tener cupo para **todos** (cuenta reservas) y se reserva al salir; si no, error.
+- Al llegar: en una torre quedan presentes (atacan desde el paso siguiente); en la base, `"base"`; en un
+  helipuerto, `"helipad"`.
+- **`get_soldier_position(soldier_id)`** → `(x, y)` del soldado ahora mismo: en el camino si va por tierra,
+  con el helicóptero si va volando, o en su vértice si está quieto. Úsalo para dibujar a todos los soldados.
+
+```python
+try:
+    game.send_by_motorcycle(["infantry_1", "infantry_2"], "T2")
+except ProjectError as error:
+    show_message(type(error).__name__, error.args[0])
+
+for soldier in game.get_soldiers():
+    x, y = game.get_soldier_position(soldier.id)
+    draw_soldier(x, y, soldier.soldier_type, soldier.status)
+```
+
+### Puentes dinámicos (Fab)
+
+Todo es **automático** dentro de `update(dt)`; no hay métodos de acción nuevos.
+
+- Cada **moto** que termina de cruzar un puente le resta 1 a `Edge.current_resistance` (una vez por moto, lleve
+  1 o 2 soldados). A pie no desgasta.
+- En 0 el puente se **destruye**: `Edge.enabled = False`. Nadie empieza a cruzarlo, pero quien ya iba cruzando
+  termina.
+- **Reconstrucción:** la hacen los N soldados (los de `set_rebuild_soldiers(n)`) libres en la base; quedan con
+  `status = "rebuilding"` (siguen en la base) y tarda `rebuild_base_time / N` segundos. Si no hay N libres, el
+  puente espera en una cola y empieza en cuanto los haya. Al terminar: `enabled = True`, resistencia al máximo
+  y los soldados vuelven a `"base"`.
+- Los soldados que iban a usar el puente caído **recalculan su ruta** desde el siguiente vértice. Si no hay otra,
+  se **detienen** ahí (siguen en `"transit"`) y reintentan cuando se reconstruya un puente.
+
+Lecturas nuevas (no cambian nada):
+
+- **`get_rebuilds()`** → lista de dicts `{"edge_id", "time_left", "soldiers"}` de los puentes en reconstrucción.
+- **`get_rebuild_queue()`** → lista de ids de puentes destruidos que esperan soldados.
+- **`get_stopped_soldiers()`** → lista de tuplas `(soldier_id, vertex_id)` de los soldados detenidos sin ruta.
+
+```python
+for e in game.get_elevated_edges():
+    if e.is_bridge:
+        color = RED if not e.enabled else GREEN
+        draw_line(positions[e.a], positions[e.b], color)
+        draw_text(f"{e.current_resistance}/{e.max_resistance}")
+
+for item in game.get_rebuilds():
+    show_text(f"Reconstruyendo {item['edge_id']}: faltan {item['time_left']:.1f} s")
+```
+
+### Fin de la partida (Fab)
+
+Se decide solo, dentro de `update(dt)`. Mientras se juega `get_result()` es `None`; al terminar vale:
+
+- **`"victory_elimination"`** — todas las máquinas del convoy fueron destruidas.
+- **`"defeat"`** — el convoy llegó a la salida con al menos una máquina viva.
+- **`"victory_resistance"`** — pasaron 300 s sin que el convoy llegara a la salida.
+
+Si dos cosas pasan en el mismo instante se resuelven en este orden: ataques → salida → tiempo. Por ejemplo,
+si la última máquina muere justo al llegar a la salida, es victoria por eliminación.
+
+Al terminar, `get_clock()` queda congelado en el instante del final, `is_running()` es `False`, `update()` ya
+no hace nada y `buy_soldier()` da error. Para jugar otra vez, crea otro `Simulation()`.
+
+```python
+result = game.get_result()
+if result is not None:
+    show_end_screen(result, game.get_clock())
+```
 
 ### Pendientes
 
 Los nombres exactos se definen cuando se programen; aquí se actualizan.
 
-- **Elegir torres** — con el MST y la cobertura. *(pendiente)*
-- **Comprar soldado** — con el presupuesto. *(pendiente)*
-- **Enviar a pie / moto / helicóptero** — manda soldados a una torre. *(pendiente)*
-- **Avanzar el reloj (`step`)** — avanza la simulación un paso. *(pendiente)*
-- **Revisar fin del juego** — decide victoria o derrota (`get_result()`). *(pendiente)*
+- **Navegación reactiva del convoy** — Val: el convoy elegirá el corredor en cada intersección (`choose_next_edge`). Hoy sigue la ruta de `get_convoy_route()`. *(pendiente)*

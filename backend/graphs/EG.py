@@ -85,6 +85,15 @@ class ElevatedGraph(Graph):  # Graph con las reglas de GE: una sola base, tiempo
 
 
 
+    def remove_vertex(self, vertex_id):
+
+        if vertex_id == self.base_id: #la base no se quita: ahi viven los soldados y los helicopteros
+            raise InvalidOperationError(vertex_id)
+
+        super().remove_vertex(vertex_id)
+
+
+
     def get_base(self):
 
         if self.base_id is None:
