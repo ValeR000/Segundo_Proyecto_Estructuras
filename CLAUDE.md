@@ -168,6 +168,18 @@ Aquí solo una línea por decisión.
 - D81 — D37 vigente para todo el proyecto: ningún `# FRONT:` (corrige D76); errores solo en `guia_front.md`.
 - D82 — El Claude de Fab solo borra o sobrescribe lo que él creó en `backendF` (registrado con ⚠️).
 - D83 — La sección 6 lista `CLAUDE_F.md`, `DESICIONES_F.md` y `docs/pendientes_fab.md` (en `backendF`).
+- D84 — MST con Prim desde la base (`prim.py`, desde cero); la componente son las claves de la etiqueta.
+- D85 — Peso del MST: `mst_weight` (tiempo a pie); aristas solo de moto no entran a TE.
+- D86 — Desempate del MST: tuplas `(walk_time, id_arista, id_vecino)`; gana el id de arista menor.
+- D87 — La propuesta de torres se calcula cuando el usuario la pide; al iniciar se recalcula siempre.
+- D88 — `walk_weight` de `prim.py` pasa a `mst_weight` (distinta de la `walk_weight` de Fab).
+- D89 — Pruebas de algoritmos en `tests/` con `unittest` (`python -m unittest discover tests -v`).
+- D90 — `plan_defense()` crea las torres al pedir la propuesta (se pueden mandar soldados antes de iniciar).
+- D91 — Al iniciar solo se recalcula si la propuesta no existe o está vieja (`proposal_outdated`); modifica D87.
+- D92 — Sin ninguna torre no se puede iniciar (`InvalidOperationError("towers")`).
+- D93 — `select_towers` en `towers.py` (S(p) = C(p)/(1 + D_T/d0)); `plan_defense()` en `simulation.py`.
+- D94 — Torre que desaparece: presentes a la base; con reservados, error y nada cambia.
+- D95 — `prepare_start()`: chequeo previo al inicio; lo llamará la línea `# VAL:` del `start()` de Fab.
 
 ---
 
@@ -199,7 +211,9 @@ Segundo_Proyecto_Estructuras/
 │   ├── algorithms/        → BFS, DFS, MST, Dijkstra... (funciones que reciben un grafo)
 │   │   ├── __init__.py
 │   │   ├── dijkstra.py    → dijkstra(graph, start, weight)
+│   │   ├── prim.py        → prim(graph, start, weight), mst_weight(edge)
 │   │   ├── path.py        → path(graph, label, destination, weight)
+│   │   ├── towers.py      → select_towers(...): selección de torres con S(p)
 │   │   └── danger.py      → convoy_weight(edge)
 │   ├── model/             → entidades del dominio (torre, soldado, máquina, convoy, transportes)
 │   │   ├── __init__.py
@@ -216,7 +230,11 @@ Segundo_Proyecto_Estructuras/
 │       ├── __init__.py
 │       └── simulation.py  → clase Simulation (puerta del front)
 ├── frontend/              → interfaz Pygame (vacía; la organiza Serg)
-└── tests/                 → tests de algoritmos que corren sin Pygame
+└── tests/                 → tests de algoritmos que corren sin Pygame (unittest, D89)
+    ├── __init__.py
+    ├── test_dijkstra.py   → Dijkstra, path y load_scenario (Partes 7.1 y 7.2)
+    ├── test_prim.py       → Prim y D_T con path (Parte 9)
+    └── test_towers.py     → select_towers, plan_defense y prepare_start (Parte 10)
 ```
 
 Las demás carpetas hoja contienen solo `.gitkeep`.
@@ -448,6 +466,47 @@ Las demás carpetas hoja contienen solo `.gitkeep`.
   `CLAUDE_F.md`, `DESICIONES_F.md` y `docs/pendientes_fab.md`. Registradas D81–D83.
 - **Dónde:** `CLAUDE.md`, `DESICIONES.md`, `backend/graphs/graph.py`.
 - **Por qué:** Parte 8.2 pedida por Val.
+- **Estado:** sin commit; pendiente de aprobación de Val.
+
+### 2026-12-03 — Parte 9: Prim (MST de la componente de la base)
+- **Qué:** `backend/algorithms/prim.py` con `mst_weight(edge)` y `prim(graph, start, weight)`.
+  `path.py` no se tocó: D_T(B,p) sale de `path` con la etiqueta de Prim y `mst_weight`.
+  Registradas D84–D87.
+- **Dónde:** `backend/algorithms/prim.py`, `DESICIONES.md`.
+- **Por qué:** Parte 9 pedida por Val. Probado en consola con un GE pequeño: vértice desconectado
+  fuera de la etiqueta; vértice solo de moto fuera; empate de `walk_time` gana la arista de id
+  menor aunque se descubra después; D_T(B,D) a tres saltos = suma de los tiempos a pie; con la
+  arista ganadora deshabilitada, gana la otra.
+- **Estado:** sin commit; pendiente de aprobación de Val.
+
+### 2026-12-05 — Parte 9.1: ajustes a `prim.py` (sin cambiar el algoritmo)
+- **Qué:** `walk_weight` renombrada a `mst_weight` en `prim.py`, D84–D87 y los `CLAUDE`. El comentario
+  de la base pasó a la línea de `if edge_id is None`; el de `if current in settled` dice que salta
+  los vértices que ya están en el árbol. Registrada D88.
+- **Dónde:** `backend/algorithms/prim.py`, `DESICIONES.md`.
+- **Por qué:** Parte 9.1 pedida por Val. Las 4 pruebas de la Parte 9 se repitieron y siguen bien.
+- **Estado:** sin commit; pendiente de aprobación de Val.
+
+### 2026-12-05 — Parte 9.2: pruebas de Dijkstra y Prim guardadas
+- **Qué:** `tests/__init__.py` (vacío), `tests/test_dijkstra.py` (5 pruebas: con camino, salida
+  aislada, dos rutas que cambian al cerrar un corredor, `load_scenario` con camino y sin camino con
+  el escenario anterior intacto) y `tests/test_prim.py` (4 pruebas de la Parte 9). Registrada D89;
+  sale de Pendientes el framework de tests.
+- **Dónde:** `tests/`, `DESICIONES.md`.
+- **Por qué:** Parte 9.2 pedida por Val. `python -m unittest discover tests -v`: 9 de 9 pasan.
+- **Nota:** `tests/.gitkeep` ya sobra (no se borró).
+- **Estado:** sin commit; pendiente de aprobación de Val.
+
+### 2026-12-05 — Parte 10: selección de torres y propuesta de defensa
+- **Qué:** `backend/algorithms/towers.py` con `select_towers(...)` (y `watched_edges`, que da los
+  corredores que vigila un candidato). En `Simulation`: atributos `proposal` y `proposal_outdated`
+  (también se reinician en `load_scenario`), y métodos `plan_defense()`, `get_proposal()` y
+  `prepare_start()`. `docs/guia_front.md` actualizada. `tests/test_towers.py` (10 pruebas).
+  Registradas D90–D95; D87 modificada por D91.
+- **Dónde:** `backend/algorithms/towers.py`, `backend/simulation/simulation.py`, `docs/guia_front.md`,
+  `tests/test_towers.py`, `DESICIONES.md`.
+- **Por qué:** Parte 10 pedida por Val. `python -m unittest discover tests -v`: 19 de 19 pasan.
+- **Abierto:** nadie pone todavía `proposal_outdated` en `True` (lo hará el grafo dinámico).
 - **Estado:** sin commit; pendiente de aprobación de Val.
 
 ---

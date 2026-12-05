@@ -943,6 +943,156 @@
 - **Alternativas descartadas:** *Mencionarlos solo en la sección 8:* la estructura quedaría incompleta.
 - **Afecta:** `CLAUDE.md` (sección 6).
 
+> D84–D87: MST con Prim (Parte 9, 2026-12-03).
+
+### D84 — MST con Prim desde la base, escrito desde cero
+- **Fecha:** 2026-12-03
+- **Decisión:** `prim(graph, start, weight)` en `backend/algorithms/prim.py`, con la misma
+  estructura que `dijkstra.py` (lista que se ordena con `sorted`, `pop(0)`, conjunto `settled`,
+  etiqueta). No hay código del curso: se escribió desde cero. Como el árbol crece solo por lo
+  conectado a la base, la componente de la base sale sola: son las claves de la etiqueta. Las
+  aristas de TE son los `id_arista` de la etiqueta que no son `None`.
+  - Etiqueta: `{id: (previo, id_arista, peso_de_esa_arista)}`; el inicio queda `(None, None, 0)`.
+  - `pending` guarda `(peso_arista, id_arista, id_vecino)`: ordena por el peso de la ARISTA, no
+    por costo acumulado.
+  - La etiqueta se llena al sacar un vértice de `pending` (no al descubrirlo); el previo se saca
+    con `get_edge(id_arista).other_end(...)`. Así el desempate lo decide solo `sorted` (D86).
+  - Las aristas deshabilitadas ya las salta `neighbors()`.
+- **Motivo:** Prim con la misma forma que Dijkstra es fácil de explicar y da la componente de la
+  base sin un recorrido aparte.
+- **Alternativas descartadas:**
+  - *Kruskal:* necesita un BFS/DFS aparte para la componente de la base, más union-find.
+  - *Borůvka:* difícil de sustentar.
+- **Afecta:** `backend/algorithms/prim.py`, selección de torres, D_T(B,p) (con `path`, D63).
+
+### D85 — Peso del MST: tiempo a pie; las aristas solo de moto no entran
+- **Fecha:** 2026-12-03
+- **Decisión:** `mst_weight(edge)` devuelve `edge.walk_time` (puede ser `None`). Si `weight(edge)`
+  es `None`, Prim salta esa arista. Un vértice al que solo se llega en moto queda fuera de TE y no
+  puede tener torre.
+- **Motivo:** Es lo que pide el enunciado: el árbol se arma con tiempos a pie.
+- **Alternativas descartadas:** *Usar `moto_time` cuando falta `walk_time`:* contradice el enunciado.
+- **Afecta:** `backend/algorithms/prim.py`, candidatos a torre.
+
+### D86 — Desempate del MST por id de arista
+- **Fecha:** 2026-12-03
+- **Decisión:** En `pending` se guardan tuplas `(walk_time, id_arista, id_vecino)`. Como `sorted`
+  compara de izquierda a derecha, si dos pesos empatan gana el id de arista menor, sin `if` extra.
+- **Motivo:** El resultado es siempre el mismo para el mismo grafo, sin código adicional.
+- **Alternativas descartadas:** *Desempatar con `if` en el código:* más código para lo mismo.
+- **Nota:** los ids se comparan como texto (`"e10"` va antes que `"e2"`), y todos deben ser del mismo
+  tipo (texto) para poder compararse.
+- **Afecta:** `backend/algorithms/prim.py`.
+
+### D87 — La propuesta de torres se calcula cuando el usuario la pide
+- **Fecha:** 2026-12-03
+- **Decisión:** La propuesta (árbol + torres) se calcula cuando el usuario la pide. Si edita el
+  grafo después, al iniciar se recalcula siempre y el front avisa que puede cambiar. Se implementa
+  en la parte de selección de torres, no ahora.
+- **Motivo:** Sigue D68: todo se recalcula una vez al iniciar; el usuario ve la propuesta antes.
+- **Alternativas descartadas:**
+  - *Usar la propuesta vieja validándola:* más código, y validarla exige recalcular igual.
+  - *Dejar elegir al usuario entre la vieja y la nueva.*
+- **Afecta:** selección de torres (pendiente), inicio de `Simulation`, `frontend/`.
+- **Modificada por:** D91 (al iniciar solo se recalcula si la propuesta está vieja o no existe).
+
+> D88: nombre de la función de peso del MST (Parte 9.1, 2026-12-05).
+
+### D88 — La función de peso del MST se llama `mst_weight`
+- **Fecha:** 2026-12-05
+- **Decisión:** `walk_weight` de `prim.py` pasa a llamarse `mst_weight`. Devuelve `edge.walk_time`, o
+  `None` si la arista es solo de moto, para que Prim la salte (D85).
+- **Motivo:** En `backendF` existe otra `walk_weight` (de Fab, en `simulation.py`) que devuelve
+  infinito para los traslados de soldados. Son distintas a propósito: una sirve al MST y la otra a
+  Dijkstra. Con el mismo nombre se confundirían al fusionar.
+- **Alternativas descartadas:** *Una sola función para los dos usos:* Prim necesita `None` para
+  saltar la arista y Dijkstra necesita un número para sumar.
+- **Modifica:** D84, D85 (el nombre).
+- **Afecta:** `backend/algorithms/prim.py`.
+
+> D89: pruebas guardadas (Parte 9.2, 2026-12-05).
+
+### D89 — Las pruebas de los algoritmos se guardan en `tests/` con `unittest`
+- **Fecha:** 2026-12-05
+- **Decisión:** Las pruebas se guardan en `tests/` con `unittest` (viene con Python) y se corren con
+  `python -m unittest discover tests -v`. `tests/__init__.py` vacío. Primeros archivos:
+  `test_dijkstra.py` (Partes 7.1 y 7.2) y `test_prim.py` (Parte 9).
+- **Motivo:** El enunciado pide verificar los algoritmos sin Pygame; guardadas, cualquiera del
+  equipo las repite después de un cambio.
+- **Alternativas descartadas:** *Dejarlas solo en consola:* se pierden y no se pueden repetir.
+- **Nota:** en `backendF` ya existe un `tests/__init__.py` vacío; al fusionar no choca.
+- **Afecta:** `tests/`.
+
+> D90–D95: selección de torres y propuesta de defensa (Parte 10, 2026-12-05).
+
+### D90 — Las torres se crean al pedir la propuesta con `plan_defense()`
+- **Fecha:** 2026-12-05
+- **Decisión:** `plan_defense()` crea los objetos `Tower` (en `self.towers`) de las torres elegidas.
+  Las que ya existían y siguen elegidas se conservan con sus soldados.
+- **Motivo:** Así se pueden mandar soldados a las torres antes de iniciar.
+- **Alternativas descartadas:** *Crearlas solo al iniciar:* no se podrían preparar las torres antes.
+- **Afecta:** `Simulation.plan_defense`, `docs/guia_front.md`.
+
+### D91 — Al iniciar solo se recalcula si la propuesta está vieja o no existe
+- **Fecha:** 2026-12-05
+- **Decisión:** Al iniciar, la propuesta se recalcula solo si nunca se pidió (`proposal` es `None`)
+  o si el grafo se editó después (`proposal_outdated` es `True`). El algoritmo es determinista: con
+  el mismo grafo da lo mismo. `proposal` y `proposal_outdated` se reinician en `load_scenario`.
+- **Motivo:** Recalcular con el mismo grafo no cambia nada; además, recalcular podría devolver a la
+  base soldados ya ubicados sin necesidad.
+- **Alternativas descartadas:** *Recalcular siempre (D87):* trabajo repetido.
+- **Modifica:** D87 (ya no se recalcula siempre).
+- **Nota:** `proposal_outdated` lo pondrá en `True` el grafo dinámico (D66–D67), todavía sin implementar.
+- **Afecta:** `Simulation.prepare_start`, `docs/guia_front.md`.
+
+### D92 — Sin ninguna torre no se puede iniciar
+- **Fecha:** 2026-12-05
+- **Decisión:** Si después del chequeo previo no hay torres → `InvalidOperationError("towers")`.
+- **Motivo:** Sin torres no hay defensa: la simulación sería una derrota segura.
+- **Alternativas descartadas:** *Iniciar sin defensa.*
+- **Afecta:** `Simulation.prepare_start`.
+
+### D93 — `select_towers` en `backend/algorithms/towers.py`; `plan_defense()` en `simulation.py`
+- **Fecha:** 2026-12-05
+- **Decisión:** `select_towers(elevated_graph, maze_graph, prim_label, max_towers, d0)` devuelve
+  `{"towers", "covered_edges", "total_coverage"}`. Sigue la sección 6 del enunciado:
+  - Candidatos: vértices `tower_candidate` que estén en la etiqueta de Prim.
+  - Un corredor está vigilado por p si la distancia horizontal de p al punto medio del corredor es
+    ≤ `watch_radius` de p.
+  - C(p) = suma de `length` de los corredores aún no cubiertos que vigila p.
+  - D_T(B,p) = costo de `path(GE, etiqueta_prim, p, mst_weight)`.
+  - S(p) = C(p) / (1 + D_T(B,p) / d0).
+  - En cada vuelta se elige el de mayor S(p) > 0; empates: menor D_T y luego id menor. Se detiene
+    en `max_towers` o cuando nadie aporta cobertura nueva.
+  - El mejor se busca con `for` + `if` (sin `sorted` con `key` ni `lambda`).
+  `plan_defense()` corre Prim desde la base con `mst_weight`, luego `select_towers` con `max_towers`
+  y `d0` de `parameters`, y guarda en `proposal`: `tree_edges` (aristas de TE) más lo que devuelve
+  `select_towers`. Errores: simulación empezada → `InvalidOperationError("defense")`; sin escenario
+  → `NotFoundError("scenario")`. `get_proposal()` devuelve `proposal`.
+- **Motivo:** El algoritmo queda separado y se prueba solo (D58); `Simulation` solo lo llama.
+- **Alternativas descartadas:** *Todo dentro de `simulation.py`.*
+- **PENDIENTE:** revisar al fusionar `backendF` si conviene moverlo todo a `simulation.py`.
+- **Afecta:** `backend/algorithms/towers.py`, `Simulation`, `tests/test_towers.py`.
+
+### D94 — Torres que desaparecen al replanificar
+- **Fecha:** 2026-12-05
+- **Decisión:** Si al replanificar una torre deja de estar elegida: sus soldados presentes vuelven a
+  la base (`status = "base"`, `location_id` = base) y la torre se borra. Si tiene soldados reservados
+  (en camino), `plan_defense` lanza `InvalidOperationError(id_torre)` y no cambia nada: primero
+  revisa todas las torres y solo después modifica.
+- **Motivo:** No tocar los traslados de Fab, que manejan las reservas.
+- **Alternativas descartadas:** *Cancelar las reservas y devolver a los soldados en camino:* tocaría
+  la lógica de traslados de Fab.
+- **Afecta:** `Simulation.plan_defense`, `Soldier.status`, `Tower`.
+
+### D95 — `prepare_start()`: chequeo previo al inicio
+- **Fecha:** 2026-12-05
+- **Decisión:** Método de Val en `Simulation`: si `proposal` es `None` o `proposal_outdated` → llama
+  `plan_defense()`; después, si no hay torres → `InvalidOperationError("towers")`. Se llamará desde la
+  línea `# VAL:` del `start()` de Fab al fusionar `backendF`.
+- **Motivo:** Un solo lugar para todo lo previo al inicio (D68), sin tocar el código de Fab.
+- **Afecta:** `Simulation`, línea `# VAL:` del `start()` de Fab.
+
 ---
 
 ## 2. Decisiones pendientes
@@ -951,10 +1101,9 @@
 - Navegación reactiva del convoy: `choose_next_edge` (D72), de Val.
 - Versión de Python y de Pygame; si se crea `requirements.txt`.
 - Idioma de la documentación en `docs/` (manuales, reporte de IA).
-- Qué algoritmo de MST se usa para elegir torres (Prim / Kruskal / Borůvka) y fórmula de
-  la puntuación de cobertura.
+- Al fusionar `backendF`: revisar si `select_towers` y `plan_defense` conviene moverlos todos a
+  `simulation.py` (D93).
 - Fórmula del peligro P(e) del convoy y valor de α (el algoritmo ya es Dijkstra, D60).
-- Framework de tests (`unittest` vs `pytest`).
 - Interfaz pública del backend: la puerta es `Simulation` (D44). Faltan sus métodos de acción:
   elegir torres, comprar soldado, enviar a pie / moto / helicóptero, avanzar
   el reloj (`step`) y revisar el fin del juego.

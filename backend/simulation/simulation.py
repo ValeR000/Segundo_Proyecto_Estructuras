@@ -1,10 +1,13 @@
 # Único punto de entrada del front al backend (S2). Por ahora solo estado y lecturas (S3).
 
-from backend.errors import InvalidDataError, InvalidOperationError
+from backend.errors import InvalidDataError, InvalidOperationError, NotFoundError
 from backend.loader.loader import build_scenario
 from backend.algorithms.dijkstra import dijkstra
 from backend.algorithms.path import path
 from backend.algorithms.danger import convoy_weight
+from backend.algorithms.prim import prim, mst_weight
+from backend.algorithms.towers import select_towers
+from backend.model.tower import Tower
 
 
 class Simulation:
@@ -18,6 +21,8 @@ class Simulation:
         self.convoy = None
         self.parameters = None  # dict con los "parameters" del JSON
         self.convoy_route = None  # (vertices, edges, cost): ruta inicial de menor costo entrada -> salida
+        self.proposal = None  # propuesta de defensa: aristas del árbol, torres y cobertura
+        self.proposal_outdated = False  # True si el grafo se editó después de la propuesta
 
         self.budget_available = 0
         self.budget_reserved = 0
@@ -73,6 +78,9 @@ class Simulation:
     def get_convoy_route(self):
         return self.convoy_route
 
+    def get_proposal(self):
+        return self.proposal
+
     # --- Acciones ---
 
     def load_scenario(self, data):
@@ -94,6 +102,8 @@ class Simulation:
         self.parameters = scenario["parameters"]
         self.towers = {}
         self.convoy_route = route
+        self.proposal = None
+        self.proposal_outdated = False
 
         self.budget_available = self.parameters["initial_budget"]
         self.budget_reserved = 0
@@ -109,3 +119,54 @@ class Simulation:
             raise InvalidDataError(n)
 
         self.rebuild_soldiers = n
+
+    def plan_defense(self):
+        if self.started:
+            raise InvalidOperationError("defense")
+
+        if self.elevated_graph is None:
+            raise NotFoundError("scenario")
+
+        base_id = self.elevated_graph.get_base().id
+        label = prim(self.elevated_graph, base_id, mst_weight)
+        selection = select_towers(self.elevated_graph, self.maze_graph, label,
+                                  self.parameters["max_towers"], self.parameters["d0"])
+
+        # Primero se revisa todo: si una torre que desaparece tiene soldados en camino, no cambia nada
+        removed = []
+        for vertex_id in self.towers:
+            if vertex_id not in selection["towers"]:
+                if len(self.towers[vertex_id].reserved) > 0:
+                    raise InvalidOperationError(vertex_id)
+                removed.append(vertex_id)
+
+        for vertex_id in removed:
+            for soldier_id in self.towers[vertex_id].soldiers:
+                soldier = self.soldiers[soldier_id]
+                soldier.status = "base"
+                soldier.location_id = base_id
+            del self.towers[vertex_id]
+
+        for vertex_id in selection["towers"]:
+            if vertex_id not in self.towers:
+                self.towers[vertex_id] = Tower(vertex_id)
+
+        tree_edges = []
+        for previous, edge_id, weight in label.values():
+            if edge_id is not None:
+                tree_edges.append(edge_id)
+
+        self.proposal = {
+            "tree_edges": tree_edges,
+            "towers": selection["towers"],
+            "covered_edges": selection["covered_edges"],
+            "total_coverage": selection["total_coverage"],
+        }
+        self.proposal_outdated = False
+
+    def prepare_start(self):  # chequeo previo al inicio; lo llama la línea "# VAL:" del start() de Fab
+        if self.proposal is None or self.proposal_outdated:
+            self.plan_defense()
+
+        if len(self.towers) == 0:
+            raise InvalidOperationError("towers")

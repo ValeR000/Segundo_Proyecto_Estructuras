@@ -89,6 +89,27 @@ if route is not None:
         draw_line(positions[e.a], positions[e.b])   # pintar la ruta
 ```
 
+### Propuesta de defensa
+
+- **`get_proposal()`** → `None` si todavía no se pidió; si no, un dict:
+  - `"tree_edges"`: ids de las aristas de GE del árbol (MST a pie desde la base). Sirven para pintarlo.
+  - `"towers"`: ids de los vértices de GE elegidos como torre, en el orden en que se eligieron.
+  - `"covered_edges"`: ids de los corredores de GM que vigilan esas torres.
+  - `"total_coverage"`: suma del largo de esos corredores.
+- **`game.proposal_outdated`** → `True` si el grafo se editó después de pedir la propuesta. Úsalo
+  para mostrar el aviso "Editaste el grafo: al iniciar, la propuesta se recalcula". Solo lectura.
+
+```python
+proposal = game.get_proposal()
+if proposal is not None:
+    for edge_id in proposal["tree_edges"]:
+        draw_tree_edge(edge_id)
+    for edge_id in proposal["covered_edges"]:
+        draw_covered_corridor(edge_id)
+if game.proposal_outdated:
+    show_warning("Editaste el grafo: al iniciar, la propuesta se recalcula")
+```
+
 ### Estado del juego
 
 - **`get_budget()`** → diccionario `{"available": número, "reserved": número}`.
@@ -214,6 +235,21 @@ Formato: **método** — tipo de error — dato que trae → mensaje sugerido.
   → "No hay camino de la entrada a la salida {dato}."
 - Además, cualquier error de **Grafos**, **Grafo elevado** o **Grafo del laberinto** de la lista de abajo (vértice o arista inválidos, ids repetidos, aristas hacia vértices que no existen). El dato es el id del vértice o arista.
 
+**`plan_defense()`** — si falla, las torres y la propuesta quedan igual.
+
+- `InvalidOperationError` — `"defense"`
+  → "No se puede cambiar la defensa con la simulación ya empezada."
+- `NotFoundError` — `"scenario"`
+  → "Primero carga un escenario."
+- `InvalidOperationError` — id de una torre
+  → "La torre {dato} tiene soldados en camino; espera a que lleguen para replanificar."
+
+**Al iniciar la simulación** (el chequeo previo, `prepare_start()`, lo llama el método de inicio):
+
+- `InvalidOperationError` — `"towers"`
+  → "No hay ninguna torre: ningún candidato alcanzable vigila el laberinto."
+- Además, los mismos errores de `plan_defense()` si hay que recalcular la propuesta.
+
 ### Los que te llegarán cuando `Simulation` tenga más acciones
 
 Existen en el backend. Los de grafos ya pueden salir desde `load_scenario`; el resto aparecerá durante el juego.
@@ -303,11 +339,19 @@ Existen en el backend. Los de grafos ya pueden salir desde `load_scenario`; el r
 - **`load_scenario(data)`** — recibe el dict del JSON ya leído y reemplaza todo: grafos, soldados iniciales en la base, helicópteros en la base, convoy en la entrada, torres vacías, presupuesto disponible = `initial_budget`, reservado = 0, reloj en 0, `get_result()` en `None`. Además calcula la ruta inicial del convoy (`get_convoy_route()`); si no hay camino de la entrada a la salida, rechaza toda la carga. Solo antes de empezar. Si algo falla, no cambia nada.
 - **`set_rebuild_soldiers(n)`** — fija cuántos soldados salen de la base a reconstruir un puente. Solo antes de empezar; `n` entero ≥ 1.
 
+- **`plan_defense()`** — calcula la propuesta de defensa: el árbol a pie desde la base (Prim) y las
+  torres que más corredores vigilan (hasta `max_towers`). Crea las torres de inmediato, así que ya
+  puedes mandarles soldados antes de iniciar. Se puede llamar de nuevo antes de iniciar: las torres
+  que siguen se conservan con sus soldados; si una torre desaparece, sus soldados presentes vuelven
+  a la base. Si una torre que desaparece tiene soldados en camino, da error y no cambia nada.
+  Lo que calcula se lee con `get_proposal()`.
+- Al iniciar, la propuesta se recalcula solo si nunca se pidió o si `proposal_outdated` es `True`.
+  Sin ninguna torre no se puede iniciar.
+
 ### Pendientes
 
 Los nombres exactos se definen cuando se programen; aquí se actualizan.
 
-- **Elegir torres** — con el MST y la cobertura. *(pendiente)*
 - **Comprar soldado** — con el presupuesto. *(pendiente)*
 - **Enviar a pie / moto / helicóptero** — manda soldados a una torre. *(pendiente)*
 - **Avanzar el reloj (`step`)** — avanza la simulación un paso. *(pendiente)*
