@@ -127,5 +127,53 @@ class TestDynamicSimulation(unittest.TestCase):  # Ediciones desde Simulation an
             self.assertTrue(game.proposal_outdated)
             self.assertTrue(game.route_outdated)
 
+    def test_pending_trip_from_tower_goes_back(self):  # D104: traslado pendiente + edición
+        game = self.game
+        soldier = game.soldiers["infantry_1"]
+        game.towers["T1"].reserve("infantry_1")
+        game._arrive_at_tower("infantry_1", "T1")
+        game.send_on_foot("infantry_1", "T2")
+        self.assertEqual(soldier.status, "transit")
+
+        preview = game.preview_edit()
+        self.assertEqual(preview["cancelled_orders"], ["infantry_1"])
+
+        game.remove_maze_edge("c2")
+
+        self.assertEqual(game.trips, {})
+        self.assertEqual(soldier.status, "tower")
+        self.assertEqual(soldier.location_id, "T1")
+        self.assertEqual(game.towers["T1"].soldiers, ["infantry_1"])
+        self.assertEqual(game.towers["T2"].reserved, [])
+        self.assertIn("infantry_1", game.next_attack)
+
+
+class TestDynamicFlights(unittest.TestCase):  # D104: vuelo pendiente + edición
+
+    def test_pending_flight_is_undone(self):
+        data = scenario_data(2)
+        data["helicopters"]["count"] = 1
+        game = Simulation()
+        game.load_scenario(data)
+        game.plan_defense()
+        game.send_helicopter("helicopter_1", ["infantry_1", "infantry_2"], "B", "T2")
+        helicopter = game.helicopters["helicopter_1"]
+        self.assertEqual(game.get_budget(), {"available": 950, "reserved": 50})
+
+        preview = game.preview_edit()
+        self.assertEqual(preview["cancelled_orders"], ["infantry_1", "infantry_2"])
+
+        game.remove_maze_edge("c2")
+
+        self.assertEqual(game.flights, {})
+        for soldier_id in ("infantry_1", "infantry_2"):
+            self.assertEqual(game.soldiers[soldier_id].status, "base")
+            self.assertEqual(game.soldiers[soldier_id].location_id, "B")
+        self.assertEqual(game.get_budget(), {"available": 1000, "reserved": 0})
+        self.assertTrue(helicopter.available)
+        self.assertEqual(helicopter.uses, 0)
+        self.assertEqual(helicopter.location_id, "B")
+        self.assertEqual(game.towers["T2"].reserved, [])
+
 if __name__ == "__main__":
     unittest.main()

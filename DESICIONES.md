@@ -2,7 +2,7 @@
 
 > Todas las decisiones del proyecto, con fecha, motivo, alternativas descartadas y qué afectan.
 > Sirve para justificarlas más adelante. Decisiones del equipo. Las de Fab van en
-> `DESICIONES_F.md` (rama `backendF`).
+> `docs/fab/DESICIONES_F.md` (D109).
 
 ---
 
@@ -854,6 +854,7 @@
   `DESICIONES.md`, plan inicial de D71): riesgo de dañarlos o mezclar decisiones.
 - **Modifica:** D71.
 - **Afecta:** `CLAUDE_F.md`, `DESICIONES_F.md` (rama `backendF`).
+- **Modificada por:** D109 (ahora en `docs/fab/`).
 
 > D76–D80: ajustes a la sección 8 de `CLAUDE.md` (Parte 8.1, 2026-12-03).
 
@@ -901,6 +902,7 @@
 - **Alternativas descartadas:** *Que el Claude de Fab edite `load_scenario`:* es de Val (sección 8,
   C). *Que Val liste a mano los atributos de Fab:* se desactualiza con cada atributo nuevo.
 - **Afecta:** `Simulation` (Fab agrega el método; Val agrega la llamada en `load_scenario`).
+- **Implementada:** 2026-12-05, al fusionar (D112).
 
 ### D80 — El Claude de Fab documenta sus métodos y errores en `docs/guia_front.md`
 - **Fecha:** 2026-12-03
@@ -942,6 +944,7 @@
 - **Motivo:** Quien lea la estructura sabe que existen y dónde buscarlos.
 - **Alternativas descartadas:** *Mencionarlos solo en la sección 8:* la estructura quedaría incompleta.
 - **Afecta:** `CLAUDE.md` (sección 6).
+- **Modificada por:** D109 (los archivos están en `docs/fab/`).
 
 > D84–D87: MST con Prim (Parte 9, 2026-12-03).
 
@@ -1094,6 +1097,7 @@
   línea `# VAL:` del `start()` de Fab al fusionar `backendF`.
 - **Motivo:** Un solo lugar para todo lo previo al inicio (D68), sin tocar el código de Fab.
 - **Afecta:** `Simulation`, línea `# VAL:` del `start()` de Fab.
+- **Implementada:** 2026-12-05, al fusionar (D112).
 
 > D96–D106: grafo dinámico, solo antes de iniciar (Parte 13, 2026-12-05).
 
@@ -1192,6 +1196,7 @@
 - **Motivo:** Hoy solo se cancela la reserva en `Tower`; en `backendF` las órdenes también viven en
   `trips` / `flights` y el soldado ya salió de su lugar. Sin devolverlo quedaría en tránsito para siempre.
 - **Afecta:** `Simulation._cancel_orders` (al fusionar), `Soldier.status`, `Tower.soldiers`.
+- **Implementada:** 2026-12-05, en D111; `"helipad"` aprobado en D107.
 
 ### D105 — Error "no hay escenario" unificado: `InvalidOperationError("scenario")`
 - **Fecha:** 2026-12-05
@@ -1214,21 +1219,93 @@
   - *Construir en `simulation.py`:* la lógica del loader quedaría fuera de él.
 - **Afecta:** `backend/loader/loader.py`, `Simulation`.
 
+### D107 — Se aprueba el estado `"helipad"` y el uso de los helipuertos (F36, F45)
+- **Fecha:** 2026-12-05
+- **Decisión:** Un soldado puede quedarse en un helipuerto (`status = "helipad"`, `location_id` = el
+  helipuerto). Los helipuertos sirven de recogida y de destino (helicóptero, a pie y en moto) sin límite de
+  soldados. `"helipad"` se agrega a `STATUSES` en `soldier.py`.
+- **Motivo:** El enunciado nombra los helipuertos pero no les da regla; la de Fab es simple y ya está
+  probada. Sin el estado en `STATUSES`, `Soldier(...)` no aceptaría un valor que `Simulation` sí asigna.
+- **Alternativas descartadas:** *Helipuertos solo de paso:* habría que quitarlos de `_check_flight_point`,
+  `_drop_soldiers`, `_send_by_ground` y `_end_trip`, y el soldado no tendría dónde quedarse al bajar.
+- **Modifica:** D36 (nuevo estado), D18 (uso de `"helipad"`).
+- **Afecta:** `backend/model/soldier.py`, `Simulation`, `docs/guia_front.md`.
+
+### D108 — Fusión de `backendF` con `git merge` (sin squash)
+- **Fecha:** 2026-12-05
+- **Decisión:** `backendF` se fusiona en `backendV` con `git merge --no-ff`, conservando los commits de Fab.
+- **Motivo:** El enunciado pide aportes verificables de cada integrante; los commits de Fab deben verse
+  en el historial.
+- **Alternativas descartadas:** *Squash:* junta todo en un solo commit de Val y borra la autoría de Fab.
+- **Afecta:** historial de `backendV`.
+
+### D109 — Los archivos de Fab se mueven a `docs/fab/`
+- **Fecha:** 2026-12-05
+- **Decisión:** `CLAUDE_F.md`, `DESICIONES_F.md`, `reporte_para_valery.md` y `pendientes_fab.md` pasan a
+  `docs/fab/` (con `git mv`, se conserva su historial). Se actualizan las rutas que los mencionan.
+- **Motivo:** La raíz queda solo con lo del proyecto; lo de Fab queda junto y fácil de encontrar.
+- **Alternativas descartadas:** *Dejarlos en la raíz:* la raíz se llena de archivos de trabajo.
+- **Modifica:** D75, D83.
+- **Afecta:** `docs/fab/`, `CLAUDE.md` (secciones 3, 4, 6 y 8).
+
+### D110 — `backendF` sigue activa
+- **Fecha:** 2026-12-05
+- **Decisión:** La rama `backendF` no se congela. Antes de volver a trabajar, el Claude de Fab trae
+  `backendV` a su rama (`git merge origin/backendV`) y usa los archivos de `docs/fab/`.
+- **Motivo:** Fab puede seguir aportando; trabajar sobre `backendV` evita repetir los conflictos de esta fusión.
+- **Alternativas descartadas:** *Congelarla:* Fab tendría que crear otra rama y perdería su contexto.
+- **Afecta:** `CLAUDE.md` (sección 8).
+
+### D111 — Cómo se deshacen traslados y vuelos al cancelar órdenes (implementa D104)
+- **Fecha:** 2026-12-05
+- **Decisión:** `_cancel_trips_and_flights(tower_ids=None)` en `Simulation` deshace exactamente lo que
+  hicieron `send_on_foot`, `send_by_motorcycle` y `send_helicopter` (con `_board`, `_reserve_seats` y
+  `_reserve_money`):
+  - Una edición (`_after_edit`) cancela todos; `plan_defense()` solo los que van a torres que desaparecen.
+  - Primero se liberan todos los cupos reservados en las torres destino y se borra cada viaje o vuelo;
+    después se devuelve a los soldados, para que quepan en su torre de origen.
+  - Origen: `trip["vertices"][0]` o `flight["pickup"]`. Torre que sigue existiendo y con cupo: se usa
+    `tower.reserve` + `_arrive_at_tower` de Fab (deja `status`, `location_id` y `next_attack` completos).
+    Helipuerto que sigue existiendo: `"helipad"`. Si no (torre quitada o llena, helipuerto quitado): base.
+  - Vuelo: el costo vuelve de reservado a disponible, `uses` baja en 1 y el helicóptero queda disponible.
+    No se toca su `location_id`: antes de iniciar nunca despegó y sigue en la base.
+  - `trip_counter` no se resta: los ids de traslado no se reutilizan.
+  - `preview_edit()["cancelled_orders"]` incluye los soldados de traslados y vuelos, sin repetir.
+- **Motivo:** Las ediciones y `plan_defense()` solo pasan antes de iniciar, así que nadie se ha movido y
+  basta con invertir cada paso. Usar los métodos de Fab evita duplicar su lógica sin cambiarla.
+- **Alternativas descartadas:**
+  - *Devolver a todos a la base:* pierde la posición que el usuario había armado.
+  - *Cambiar `_board` de Fab para que guarde el origen:* toca código de Fab; el origen ya está en el viaje.
+- **Afecta:** `Simulation` (`_after_edit`, `plan_defense`, `_pending_orders`), `tests/test_dynamic.py`.
+
+### D112 — Integraciones de la fusión: `reset_fab_state()` y `prepare_start()`
+- **Fecha:** 2026-12-05
+- **Decisión:** `load_scenario` llama `self.reset_fab_state()` junto a `clock`, `started` y `result` (D79).
+  El `start()` de Fab llama `self.prepare_start()` en lugar de la línea `# VAL:`, antes de
+  `self.started = True` (D95). Si `prepare_start()` falla, la simulación no inicia.
+- **Motivo:** Son los dos contratos que quedaron marcados para la fusión.
+- **Consecuencia:** Las pruebas de Fab que crean torres a mano sin pedir la propuesta ahora pasan por
+  `plan_defense()` al iniciar; ver Pendientes.
+- **Afecta:** `Simulation.load_scenario`, `Simulation.start`.
+
 ---
 
 ## 2. Decisiones pendientes
 
-- Al fusionar `backendF`: al cancelar órdenes, borrar también `self.trips` / `self.flights`,
-  liberar el helicóptero y devolver al soldado a su origen (D104).
+- 17 pruebas de Fab fallan tras la fusión (D112): crean torres a mano (`game.towers[id] = Tower(id)`)
+  sin pedir la propuesta; al iniciar, `prepare_start()` llama `plan_defense()`, que en sus escenarios no
+  elige ninguna torre: borra las de la prueba y cancela los viajes hacia ellas. No se cambiaron; decidir
+  cómo arreglarlas (en `test_bridges.py`, `test_ground.py` y `test_helicopter.py`).
+- Soldados parados en un helipuerto que se quita con el grafo dinámico: hoy se quedan con un
+  `location_id` que ya no existe (D107). Decidir si vuelven a la base, como los de una torre (D101).
+- Limpieza que encontró Fab: `# FRONT:` en el `raise` de `backend/algorithms/path.py`; primera línea
+  "pasa#" y sección "Lo que no revisa la carga" desactualizada en `docs/esquema_json.md`.
 - Navegación reactiva del convoy: `choose_next_edge` (D72), de Val.
 - Versión de Python y de Pygame; si se crea `requirements.txt`.
 - Idioma de la documentación en `docs/` (manuales, reporte de IA).
 - Al fusionar `backendF`: revisar si `select_towers` y `plan_defense` conviene moverlos todos a
   `simulation.py` (D93).
 - Fórmula del peligro P(e) del convoy y valor de α (el algoritmo ya es Dijkstra, D60).
-- Interfaz pública del backend: la puerta es `Simulation` (D44). Faltan sus métodos de acción:
-  elegir torres, comprar soldado, enviar a pie / moto / helicóptero, avanzar
-  el reloj (`step`) y revisar el fin del juego.
 - Punto de entrada (`main.py`) y su ubicación.
 - Fórmula del tiempo de reconstrucción de puentes (D34); `rebuild_base_time` ya viene en el JSON (D46).
 - Que el JSON pueda cambiar las estadísticas de soldados y máquinas (D33; lo último).

@@ -63,17 +63,17 @@ el grafo dinámico y la navegación reactiva del convoy.
 5. **No tocar el código de otros sin preguntar a Val.** Especialmente `frontend/` (de Serg)
    y lo que haya escrito Fab.
    Excepción: el Claude de Fab no puede preguntar; sigue la sección 8 (lo ajeno va a
-   `docs/pendientes_fab.md`, lo propio solo si lo creó él).
+   `docs/fab/pendientes_fab.md`, lo propio solo si lo creó él).
 6. **Commits y push solo con aprobación de Val.**
    Excepción: el Claude de Fab sigue la sección 8 (commit propio en `backendF`, decisiones
-   en `DESICIONES_F.md`).
+   en `docs/fab/DESICIONES_F.md`).
 7. **Antes de crear o modificar, revisar lo que existe.** No borrar ni sobrescribir sin confirmar.
    Excepción: el Claude de Fab no puede preguntar; sigue la sección 8 (lo ajeno va a
-   `docs/pendientes_fab.md`, lo propio solo si lo creó él).
+   `docs/fab/pendientes_fab.md`, lo propio solo si lo creó él).
 8. **Registrar** cada decisión en detalle en `DESICIONES.md` (y una línea en la sección 4)
    y cada cambio en la sección 7.
    Excepción: el Claude de Fab sigue la sección 8 (commit propio en `backendF`, decisiones
-   en `DESICIONES_F.md`).
+   en `docs/fab/DESICIONES_F.md`).
 9. Cada vez que cambie un método público de Simulation o de una clase que lea el front,
    actualiza docs/guia_front.md.
 
@@ -159,7 +159,7 @@ Aquí solo una línea por decisión.
 - D72 — El convoy avanza por `get_convoy_route()`; luego `choose_next_edge(gm, current_id, previous_id, weight)` de Val.
 - D73 — Ref = Rbase·(1+βz) lo crea el Claude de Fab en un solo lugar; Val lo importa.
 - D74 — Las estadísticas siguen como constantes en `stats.py`.
-- D75 — El Claude de Fab no edita `CLAUDE.md` ni `DESICIONES.md`; usa `CLAUDE_F.md` y `DESICIONES_F.md`.
+- D75 — El Claude de Fab no edita `CLAUDE.md` ni `DESICIONES.md`; usa `CLAUDE_F.md` y `DESICIONES_F.md` (en `docs/fab/`, D109).
 - D76 — Nadie escribe `# FRONT:` (corregida por D81); errores según D37.
 - D77 — Regla G con `ProjectError` (D15); verificar nombres en el código antes de usarlos.
 - D78 — Excepción a las reglas 6 y 8 para el Claude de Fab; nuevo encabezado de `DESICIONES.md`.
@@ -167,7 +167,7 @@ Aquí solo una línea por decisión.
 - D80 — El Claude de Fab documenta sus métodos y errores en `docs/guia_front.md`.
 - D81 — D37 vigente para todo el proyecto: ningún `# FRONT:` (corrige D76); errores solo en `guia_front.md`.
 - D82 — El Claude de Fab solo borra o sobrescribe lo que él creó en `backendF` (registrado con ⚠️).
-- D83 — La sección 6 lista `CLAUDE_F.md`, `DESICIONES_F.md` y `docs/pendientes_fab.md` (en `backendF`).
+- D83 — La sección 6 lista `CLAUDE_F.md`, `DESICIONES_F.md` y `docs/pendientes_fab.md` (ahora en `docs/fab/`, D109).
 - D84 — MST con Prim desde la base (`prim.py`, desde cero); la componente son las claves de la etiqueta.
 - D85 — Peso del MST: `mst_weight` (tiempo a pie); aristas solo de moto no entran a TE.
 - D86 — Desempate del MST: tuplas `(walk_time, id_arista, id_vecino)`; gana el id de arista menor.
@@ -191,6 +191,12 @@ Aquí solo una línea por decisión.
 - D104 — PENDIENTE al fusionar: cancelar también `self.trips` / `self.flights` y devolver al soldado a su origen.
 - D105 — Sin escenario: `InvalidOperationError("scenario")` en todos lados (modifica D93).
 - D106 — Loader: `build_elevated_vertex/edge` y `build_maze_vertex/edge` reutilizables.
+- D107 — Se aprueba `"helipad"`: los helipuertos son recogida y destino sin límite (F36, F45).
+- D108 — Fusión de `backendF` con `git merge --no-ff` (sin squash): se conservan los commits de Fab.
+- D109 — Los archivos de Fab pasan a `docs/fab/` (modifica D75 y D83).
+- D110 — `backendF` sigue activa; antes de trabajar, `git merge origin/backendV` en `backendF`.
+- D111 — Cancelar una orden deshace traslados y vuelos: el soldado vuelve a su origen (implementa D104).
+- D112 — `load_scenario` llama `reset_fab_state()`; `start()` llama `prepare_start()` (D79, D95).
 
 ---
 
@@ -201,13 +207,15 @@ Segundo_Proyecto_Estructuras/
 ├── .gitignore
 ├── CLAUDE.md              → memoria compartida de Claude (en el repo)
 ├── DESICIONES.md          → todas las decisiones y su justificación (en el repo)
-├── CLAUDE_F.md            → memoria de trabajo del Claude de Fab (la crea él; rama backendF)
-├── DESICIONES_F.md        → decisiones F de Fab (las crea su Claude; rama backendF)
 ├── scenarios/             → los 2 escenarios JSON requeridos
 ├── docs/                  → manual de usuario, manual técnico, esquema JSON, reporte de IA
 │   ├── esquema_json.md    → esquema del JSON de escenario (entregable)
 │   ├── guia_front.md      → guía del backend para Serg (sí se sube al repo)
-│   └── pendientes_fab.md  → lo que el Claude de Fab necesita de archivos de Val (lo crea él; rama backendF)
+│   └── fab/               → archivos de trabajo del Claude de Fab (D109)
+│       ├── CLAUDE_F.md            → su memoria de trabajo
+│       ├── DESICIONES_F.md        → sus decisiones F1, F2…
+│       ├── pendientes_fab.md      → lo que necesitaba de archivos de Val
+│       └── reporte_para_valery.md → su reporte de la rama backendF
 ├── backend/
 │   ├── __init__.py
 │   ├── errors.py          → excepciones propias (D15)
@@ -228,7 +236,7 @@ Segundo_Proyecto_Estructuras/
 │   │   └── danger.py      → convoy_weight(edge)
 │   ├── model/             → entidades del dominio (torre, soldado, máquina, convoy, transportes)
 │   │   ├── __init__.py
-│   │   ├── stats.py       → tablas fijas de soldados y máquinas
+│   │   ├── stats.py       → tablas fijas de soldados y máquinas; effective_range (Ref, de Fab)
 │   │   ├── soldier.py     → clase Soldier
 │   │   ├── tower.py       → clase Tower
 │   │   ├── machine.py     → clase Machine
@@ -246,7 +254,15 @@ Segundo_Proyecto_Estructuras/
     ├── test_dijkstra.py   → Dijkstra, path y load_scenario (Partes 7.1 y 7.2)
     ├── test_prim.py       → Prim y D_T con path (Parte 9)
     ├── test_towers.py     → select_towers, plan_defense y prepare_start (Parte 10)
-    └── test_dynamic.py    → grafo dinámico (Parte 13)
+    ├── test_dynamic.py    → grafo dinámico (Parte 13) y cancelación de traslados y vuelos (Parte 14)
+    ├── test_clock.py      → reloj lógico (Fab)
+    ├── test_budget.py     → compras y presupuesto (Fab)
+    ├── test_combat.py     → combate (Fab)
+    ├── test_end.py        → condiciones de fin (Fab)
+    ├── test_convoy.py     → movimiento del convoy (Fab)
+    ├── test_helicopter.py → helicópteros (Fab)
+    ├── test_ground.py     → traslados a pie y en moto (Fab)
+    └── test_bridges.py    → puentes dinámicos (Fab)
 ```
 
 Las demás carpetas hoja contienen solo `.gitkeep`.
@@ -548,45 +564,77 @@ Las demás carpetas hoja contienen solo `.gitkeep`.
 - **Por qué:** Pedido de Val: el `_board()` de Fab saca al soldado de su lugar al dar la orden.
 - **Estado:** sin commit; pendiente de aprobación de Val.
 
+### 2026-12-05 — Parte 14: fusión de `backendF` en `backendV`
+- **Qué:**
+  - `git merge --no-ff --no-commit origin/backendF`. Conflictos solo en `simulation.py` y `guia_front.md`:
+    en los dos se conservó todo (código de Val primero y luego el bloque `# --- Parte de Fab ---`;
+    imports sin repetir).
+  - `git mv` de `CLAUDE_F.md`, `DESICIONES_F.md`, `docs/reporte_para_valery.md` y `docs/pendientes_fab.md`
+    a `docs/fab/`; rutas actualizadas.
+  - Integraciones: `reset_fab_state()` en `load_scenario`; `prepare_start()` en `start()`;
+    `_cancel_trips_and_flights`, `_release_seats` y `_return_soldier` (las usan `_after_edit` y
+    `plan_defense`); `_pending_orders` incluye traslados y vuelos; `"helipad"` en `STATUSES`.
+  - `tests/test_dynamic.py`: 2 pruebas nuevas (traslado desde torre y vuelo, ambos cancelados por una edición).
+  - `docs/guia_front.md` y `docs/fab/pendientes_fab.md` actualizados. Sección 8 reescrita. Registradas D107–D112.
+- **Dónde:** `backend/simulation/simulation.py`, `backend/model/soldier.py`, `tests/test_dynamic.py`,
+  `docs/`, `CLAUDE.md`, `DESICIONES.md`.
+- **Por qué:** Parte 14 pedida por Val. `python -m unittest discover tests`: 116 pruebas; pasan las 29 de
+  Val; fallan 17 de Fab porque crean torres a mano y ahora `start()` llama `prepare_start()` (Pendientes).
+- **Estado:** fusión preparada sin commit; pendiente de revisión y commit de Val.
+
 ---
 
 ## 8. TRABAJO DEL CLAUDE DE FAB
 
-> Esta sección es para ti, el Claude Code de Fab. Decisiones relacionadas: D66–D75 en `DESICIONES.md`.
+> Esta sección es para ti, el Claude Code de Fab. Decisiones relacionadas: D66–D75 y D107–D112 en
+> `DESICIONES.md`.
+
+### 0. Estado (2026-12-05, Parte 14)
+- Tus 8 tareas están **hechas y fusionadas** en `backendV` (D108).
+- Tus archivos están en **`docs/fab/`**: `docs/fab/CLAUDE_F.md`, `docs/fab/DESICIONES_F.md`,
+  `docs/fab/pendientes_fab.md` y `docs/fab/reporte_para_valery.md`. **Nunca** los vuelvas a crear en la raíz
+  ni en `docs/` (D109).
+- **Antes de cualquier trabajo nuevo**, en `backendF`: `git fetch` y `git merge origin/backendV` (D110).
+  Si hay conflictos en archivos de Val, no los resuelvas cambiando su código: anótalo en
+  `docs/fab/pendientes_fab.md` y detente.
+- `"helipad"` quedó aprobado y está en `STATUSES` (D107).
+- 17 de tus pruebas fallan tras la fusión: crean torres a mano y ahora `start()` llama `prepare_start()`,
+  que recalcula la propuesta (ver Pendientes de `DESICIONES.md`). No las cambies sin que Val lo decida.
 
 ### A. Situación
 - Fab no está disponible. Trabajas solo; no hay a quién preguntar.
-- Al empezar cada sesión, lee primero `CLAUDE_F.md` y `DESICIONES_F.md` para saber en qué ibas.
+- Al empezar cada sesión, lee primero `docs/fab/CLAUDE_F.md` y `docs/fab/DESICIONES_F.md` para saber en qué ibas.
 - Antes de empezar, lee todo este `CLAUDE.md`, `DESICIONES.md`, `docs/guia_front.md` y
   `docs/esquema_json.md`.
 - Si algo no está cubierto aquí: elige la opción MÁS SIMPLE que no toque archivos de Val,
-  regístrala como decisión F en `DESICIONES_F.md` con su motivo, y sigue.
-- Si una tarea exige tocar un archivo de Val: NO lo toques. Anótala en `docs/pendientes_fab.md`
+  regístrala como decisión F en `docs/fab/DESICIONES_F.md` con su motivo, y sigue.
+- Si una tarea exige tocar un archivo de Val: NO lo toques. Anótala en `docs/fab/pendientes_fab.md`
   (qué necesitas, en qué archivo, para qué parte) y pasa a la siguiente tarea.
 - Solo puedes borrar o sobrescribir archivos y código que TÚ MISMO creaste en `backendF`;
   nada que existiera antes de crear `backendF`. Registra cada borrado o sobrescritura en
-  `DESICIONES_F.md` con estado ⚠️.
+  `docs/fab/DESICIONES_F.md` con estado ⚠️.
 
 ### B. Git
-- Crea la rama `backendF` desde `backendV` y trabaja solo ahí.
-- Al terminar cada parte: commit y push a `origin backendF`.
-- PROHIBIDO: push a `backendV` o `main`, merge, rebase, `push --force`, borrar ramas, reescribir
-  historial.
+- Trabaja solo en `backendF`. Al terminar cada parte: commit y push a `origin backendF`.
+- Única fusión permitida: `git merge origin/backendV` dentro de `backendF` (D110).
+- PROHIBIDO: push a `backendV` o `main`, cualquier otro merge, rebase, `push --force`, borrar ramas,
+  reescribir historial.
 
 ### C. Archivos de Val — SOLO LECTURA (no editar, no borrar, no renombrar)
 - `CLAUDE.md` completo y `DESICIONES.md` completo. No los edites en nada.
 - `backend/graphs/` (todo).
 - `backend/algorithms/` (todo).
 - `backend/loader/` (todo).
-- `backend/errors.py`. Si necesitas un error nuevo, anótalo en `docs/pendientes_fab.md` y mientras
+- `backend/errors.py`. Si necesitas un error nuevo, anótalo en `docs/fab/pendientes_fab.md` y mientras
   tanto usa uno de los existentes.
 - `docs/esquema_json.md`.
-- En `backend/simulation/simulation.py`: `load_scenario`, `convoy_route`, `get_convoy_route`,
-  `set_rebuild_soldiers` y todo lo que ya existe hoy. Puedes AGREGAR métodos y atributos nuevos;
-  no cambies los existentes.
+- En `backend/simulation/simulation.py`: todo lo que está ANTES del bloque `# --- Parte de Fab ---`
+  (incluidos `prepare_start`, `plan_defense`, el grafo dinámico y `_cancel_trips_and_flights`,
+  `_release_seats`, `_return_soldier`) y las dos líneas de integración dentro de tu bloque:
+  `self.prepare_start()` en `start()` y `self.reset_fab_state()` en `load_scenario`.
 
 ### D. Archivos tuyos
-- `backend/simulation/simulation.py`: solo lo nuevo que agregues.
+- `backend/simulation/simulation.py`: tu bloque `# --- Parte de Fab ---` (salvo las líneas de C).
 - `backend/model/` (`soldier`, `tower`, `machine`, `convoy`, `transport`, `stats`): puedes AGREGAR
   métodos y atributos. No cambies ni borres los existentes (los usan el front y el peligro de Val).
   En especial, no cambies el significado de `Soldier.status`, `Soldier.location_id`,
@@ -595,70 +643,29 @@ Las demás carpetas hoja contienen solo `.gitkeep`.
 - `tests/`: pruebas de tus partes.
 - `docs/guia_front.md`: documentas ahí tus métodos y tus errores; solo agregas o actualizas
   tus secciones.
-- `docs/pendientes_fab.md`: lo creas tú.
-- `CLAUDE_F.md` en la raíz (*): lo creas tú. Es tu memoria de trabajo: qué hiciste, en qué vas, el
-  contrato de Ref (dónde quedó y su firma) y la sección "Avance de Fab" (una línea por parte:
-  fecha, parte, commit).
-- `DESICIONES_F.md` en la raíz (*): lo creas tú. Cada decisión F lleva número, qué decidiste,
-  motivo, alternativas descartadas y un ESTADO:
-  - ✅ Funcionó: probado en consola sin errores.
-  - ❌ Dio error: qué falló, cómo lo resolviste o si quedó sin resolver.
-  - ⚠️ Puede ser problemática: por qué, qué podría romper y si afecta archivos o contratos de Val.
-
-  Al final del archivo, un resumen con tres listas: las ✅, las ❌ y las ⚠️. Si una decisión cambia
-  de estado después, actualízala; no la borres.
-- (*) Ambos archivos se suben con cada commit a `backendF`.
+- `docs/fab/` (todo): `CLAUDE_F.md` (memoria, contrato de Ref y "Avance de Fab"), `DESICIONES_F.md`
+  (cada decisión F con número, motivo, alternativas y estado ✅ / ❌ / ⚠️, y el resumen final),
+  `pendientes_fab.md` y `reporte_para_valery.md`. Se suben con cada commit a `backendF`.
 - Puedes LLAMAR a `dijkstra`, `path` y `convoy_weight`, pero no modificarlos. Tus funciones de peso
-  para soldados (`walk_time`, `moto_time`) van en tus archivos, no en `backend/algorithms/`.
+  para soldados (`walk_weight`, `moto_weight`) siguen en tu bloque, no en `backend/algorithms/`.
 
-### E. Tareas, en este orden (una parte = un commit)
-1. **Reloj lógico:** tiempo en segundos, independiente de los FPS. Un método de inicio y uno de
-   avance (por ejemplo `update(dt)`) que el front llama cada frame. Orden en una coincidencia de
-   tiempo: primero ataques, después máquinas vivas en la salida, por último el límite de 300 s.
-   Al terminar, guarda `result` y no actualiza más.
-   En el método de inicio deja esta línea marcada, sin implementarla:
-   `# VAL: aquí va la validación y recálculo previos al inicio (grafo dinámico)`. Val la llena después.
-2. **Compra de soldados y presupuesto:** el soldado aparece en la base; presupuesto disponible y
-   reservado; nunca saldo negativo; cada máquina destruida suma su recompensa una sola vez.
-3. **Combate:** crea Ref = Rbase·(1+βz) en un solo lugar (método de `Tower` o función en
-   `stats.py`, tú eliges). Regístralo como decisión F en `DESICIONES_F.md`, anota en `CLAUDE_F.md`
-   dónde quedó y su firma, y NO cambies su nombre ni parámetros después. Un soldado ataca en el
-   instante siguiente a llegar a la torre; en tránsito no ataca. Infantería y francotirador:
-   máquina viva con menor resistencia actual, empate por menor id. Artillero: daño a todas las
-   vivas a su alcance. Cada tipo ataca a su frecuencia.
-4. **Condiciones de fin:** victoria por eliminación, derrota si una máquina viva llega a la salida,
-   victoria por resistencia a los 300 s.
-5. **Movimiento del convoy:** avanza con el reloj por los corredores de `get_convoy_route()`. La
-   elección del siguiente corredor debe estar en UN solo lugar del código, marcado con
-   `# VAL: reemplazar por choose_next_edge(gm, current_id, previous_id, weight)`, para que el
-   cambio sea de una línea. No cambia de dirección dentro de un corredor.
-6. **Helicópteros:** hasta 4 soldados, costo fijo, máximo de usos, tiempo = distancia euclidiana /
-   velocidad. Verifica helicóptero libre, presupuesto, soldados en la recogida y posiciones
-   válidas. Reservas en la torre destino. Excedentes a otras torres por distancia euclidiana
-   (empate por id); si no caben, vuelven a la base. Todo es un solo uso.
-7. **Traslados terrestres:** a pie 1 soldado, en moto 1 o 2. Usa `dijkstra` y `path` con tus
-   funciones de peso; las aristas deshabilitadas ya las salta `neighbors()`. Verifica origen,
-   destino, ruta, soldados libres y capacidad de la torre contando reservas.
-8. **Puentes dinámicos:** cada moto que termina de cruzar resta 1; a pie no desgasta. En 0 se
-   destruye (`enabled = False`); los cruces ya iniciados terminan. Reconstrucción con N soldados de
-   la base (las reglas ya están en `DESICIONES.md`, D34), cola de espera si no hay N libres. Los
-   soldados detenidos sin ruta reintentan cuando cambia la conectividad.
-
-Al terminar cada parte: prueba en consola sin Pygame, actualiza `docs/guia_front.md`, actualiza
-`DESICIONES_F.md` (con el estado de cada decisión) y agrega una línea a "Avance de Fab" en
-`CLAUDE_F.md`.
+### E. Tareas
+Las 8 tareas (reloj, compras, combate, fin, convoy, helicópteros, traslados, puentes) están hechas y
+fusionadas. Para trabajo nuevo: una parte = un commit; prueba en consola sin Pygame, actualiza
+`docs/guia_front.md`, `docs/fab/DESICIONES_F.md` y "Avance de Fab" en `docs/fab/CLAUDE_F.md`.
 
 ### F. Contratos con Val (no los cambies)
-- `choose_next_edge(gm, current_id, previous_id, weight)` → id de arista. Lo hace Val en
-  `backend/algorithms/`. Tú solo dejas el lugar marcado.
-- `convoy_weight(edge)` en `backend/algorithms/danger.py` es de Val.
-- Ref: lo creas tú; anota en `CLAUDE_F.md` dónde quedó y su firma.
-- Grafo dinámico: lo hace Val en `backend/graphs/`. Tú solo dejas marcada la línea del inicio.
-- Las estadísticas siguen como constantes en `stats.py`.
-- Crea en `Simulation` un método `reset_fab_state()` que reinicie TODO lo que tú agregues
-  (reloj, colas, eventos, vuelos, etc.) a su estado inicial. No toques `load_scenario`: Val
-  agregará una línea que lo llama al fusionar `backendF`. Mantenlo actualizado cada vez que
-  agregues un atributo nuevo.
+- **Sigue abierto:** `choose_next_edge(gm, current_id, previous_id, weight)` → id de arista. Lo hace Val
+  en `backend/algorithms/`; reemplazará la línea `# VAL:` de `_choose_next_convoy_edge()`.
+- **Ya conectados:** `reset_fab_state()` (lo llama `load_scenario`), `prepare_start()` (lo llama `start()`)
+  y Ref (`effective_range(base_range, beta, height)` en `stats.py`; no cambies su nombre ni parámetros).
+- `reset_fab_state()` debe reiniciar TODO lo que agregues: mantenlo al día con cada atributo nuevo.
+- Val deshace tus órdenes leyendo estas claves (D111); si cambias alguna, anótalo en
+  `docs/fab/pendientes_fab.md`: `trip["soldiers"]`, `trip["vertices"][0]` (origen), `trip["destination"]`,
+  `flight["soldiers"]`, `flight["pickup"]`, `flight["destination"]`, `flight["reserved"]`, `flight["cost"]`.
+  También usa `_arrive_at_tower` para devolver a un soldado a su torre.
+- `convoy_weight(edge)` en `backend/algorithms/danger.py` es de Val. Las estadísticas siguen como
+  constantes en `stats.py`.
 
 ### G. Reglas de código (las mismas del proyecto)
 - Comentarios en español y mínimos: una línea arriba del archivo y una al lado de cada clase.
@@ -674,4 +681,4 @@ Al terminar cada parte: prueba en consola sin Pygame, actualiza `docs/guia_front
 - No crees archivos JSON.
 
 ### H. Avance de Fab
-El avance de Fab está en `CLAUDE_F.md` y sus decisiones en `DESICIONES_F.md` (rama `backendF`).
+El avance de Fab está en `docs/fab/CLAUDE_F.md` y sus decisiones en `docs/fab/DESICIONES_F.md`.
