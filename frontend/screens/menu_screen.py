@@ -59,7 +59,7 @@ def renderMenuScreen():
 
     button_specs = [
         ("Iniciar partida", "game"),
-        ("Configurar grafos", "graphs"),
+        ("Configurar grafos", "graph_config"),
         ("Salir", "quit"),
         ("Configuraciones partida", "game_settings"),
     ]
@@ -86,10 +86,6 @@ def renderMenuScreen():
     while True:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                pygame.quit()
-                return "quit"
-
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 pygame.quit()
                 return "quit"
 

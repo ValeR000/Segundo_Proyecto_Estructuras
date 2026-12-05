@@ -9,9 +9,11 @@ class Button:
         self.text_lines = self._wrap_text(self.text_input, int(self.rect.width * 0.65))
 
     def set_center(self, center):
+        """Centers the button's rectangle in the coordinates that were inputted"""
         self.rect.center = center
 
     def _wrap_text(self, text, max_width):
+        """Turns the text into multiple lines to avoid it getting out of the buttons rectangle"""
         words = text.split()
         lines = []
         current_line = ""
@@ -29,8 +31,9 @@ class Button:
         return lines
 
     def update(self, screen, mouse_position):
+        """Checks if there's a collision with the mouse, if there is a collision, the font turns green"""
         color = "green" if self.rect.collidepoint(mouse_position) else "white"
-        screen.blit(self.image, self.rect)
+        screen.blit(self.image, self.rect) #Places the image inside the rectangle of the button
         line_height = self.font.get_linesize()
         text_height = len(self.text_lines) * line_height
         top = self.rect.centery + self.text_offset[1] - text_height // 2
@@ -42,4 +45,5 @@ class Button:
             top += line_height
 
     def checkForInput(self, position):
+        """The function get's a position, the button checks if that position is making contact with the button's rectangle"""
         return self.rect.collidepoint(position)
