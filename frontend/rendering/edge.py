@@ -8,37 +8,23 @@ GM_EDGE_COLOR = "#29B6F6"
 VERTEX_RADIUS = 20
 
 
-def draw_vertices(surface, visor, graph, color="#FFD54F", radius=10):
-    if radius <= 0:
-        raise ValueError("radius")
-    if surface.get_size() != visor.screen:
-        raise ValueError("surface")
-
-    previous_clip = surface.get_clip()
-    active_area = visor.get_active_screen_area()
-    surface.set_clip(previous_clip.clip(active_area))
-    scaled_radius = max(1, round(radius * visor.get_scaling_factor()))
-
-    try:
-        for vertex in graph.vertices.values():
-            center = visor.world_to_screen((vertex.x, vertex.y))
-            pygame.draw.circle(surface, color, center, scaled_radius)
-    finally:
-        surface.set_clip(previous_clip)
-
-
 def get_edge_at_position(visor, graph, position):
+    """Checks if the position is close to an edge, and if so, returns the edge"""
     if not visor.screen_pos_in_active_area(position):
         return None
 
-    tolerance = max(6, round(10 * visor.get_scaling_factor()))
+    tolerance = max(6, round(10 * visor.get_scaling_factor())) #How close should the mouse be to consider it being over the edge
+    #The minimum tolerance is 6 pixels, and if the map is zoomed in, it'll be bigger
     closest_edge = None
     closest_distance = tolerance + 1
     for edge in graph.edges.values():
+        #Gets the beggining and ending of said edge
         vertex_a = graph.get_vertex(edge.a)
         vertex_b = graph.get_vertex(edge.b)
         start = visor.world_to_screen((vertex_a.x, vertex_a.y))
         end = visor.world_to_screen((vertex_b.x, vertex_b.y))
+
+        #If the mouse is indeed touching the edge, then checks if there's a closer edge, and if there isn't selects the current edge
         distance = _distance_to_segment(position, start, end)
         if distance <= tolerance and distance < closest_distance:
             closest_edge = edge
@@ -47,6 +33,7 @@ def get_edge_at_position(visor, graph, position):
 
 
 def draw_edge_preview(surface, visor, vertex, mouse_position, graph_type):
+    """Draws an edge starting from the first selected vertex that follows the mouse, and when over another vertex, said vertex gets highlighted"""
     if graph_type not in ("GE", "GM"):
         raise ValueError("graph_type")
     if surface.get_size() != visor.screen:
@@ -64,6 +51,7 @@ def draw_edge_preview(surface, visor, vertex, mouse_position, graph_type):
         color = GM_EDGE_COLOR
 
     try:
+        #Original vertex highlight
         pygame.draw.circle(
             surface,
             "#FFF176",
@@ -71,6 +59,7 @@ def draw_edge_preview(surface, visor, vertex, mouse_position, graph_type):
             max(1, round((VERTEX_RADIUS + 5) * scale_factor)),
             width=max(1, round(2 * scale_factor)),
         )
+        #Edge preview
         pygame.draw.line(
             surface,
             color,
@@ -78,6 +67,7 @@ def draw_edge_preview(surface, visor, vertex, mouse_position, graph_type):
             mouse_position,
             line_width,
         )
+        #Final vertex highlight
         pygame.draw.circle(
             surface,
             color,
@@ -89,6 +79,7 @@ def draw_edge_preview(surface, visor, vertex, mouse_position, graph_type):
 
 
 def draw_edges(surface, visor, graph, graph_type, selected_edge=None):
+    """Draws every edge in the graph"""
     if graph_type not in ("GE", "GM"):
         raise ValueError("graph_type")
     if surface.get_size() != visor.screen:
@@ -125,6 +116,7 @@ def draw_edges(surface, visor, graph, graph_type, selected_edge=None):
             if edge is selected_edge:
                 highlight_width = line_width + max(2, round(4 * scale_factor))
                 if is_broken:
+                    #Broken bridges get a dotted line
                     _draw_dotted_line(
                         surface,
                         line_start,
@@ -162,6 +154,7 @@ def draw_edges(surface, visor, graph, graph_type, selected_edge=None):
 
             line_length = math.dist(line_start, line_end)
             if line_length < 4:
+                #If the line is too short, then it's not possible to draw an arrow that looks good, so it doesn't draw the arrow
                 continue
             scaled_arrow_size = min(arrow_size, max(2, round(line_length / 4)))
             _draw_arrowhead(
@@ -184,6 +177,9 @@ def draw_edges(surface, visor, graph, graph_type, selected_edge=None):
 
 
 def _line_endpoints(center_a, center_b, vertex_offset):
+    """Makes it so that the edge starts getting drawn after the vertex line gets finished, so whenever
+    you select said vertex, you don't select the edge"""
+
     delta_x = center_b[0] - center_a[0]
     delta_y = center_b[1] - center_a[1]
     distance = math.hypot(delta_x, delta_y)
@@ -204,6 +200,7 @@ def _line_endpoints(center_a, center_b, vertex_offset):
 
 
 def _draw_dotted_line(surface, start, end, color, width, scale_factor):
+    """Draws many small lines over the edge's distance"""
     delta_x = end[0] - start[0]
     delta_y = end[1] - start[1]
     distance = math.hypot(delta_x, delta_y)
@@ -229,6 +226,7 @@ def _draw_dotted_line(surface, start, end, color, width, scale_factor):
 
 
 def _draw_arrowhead(surface, tip, direction, color, size):
+    """Draws a polygon that'll serve as the arrow's head so the user can tell the direction of the edge"""
     perpendicular = (-direction[1], direction[0])
     base = (
         tip[0] - direction[0] * size,
@@ -250,6 +248,7 @@ def _draw_arrowhead(surface, tip, direction, color, size):
 
 
 def _distance_to_segment(point, start, end):
+    """Helps detect if the mouse is close to an edge"""
     delta_x = end[0] - start[0]
     delta_y = end[1] - start[1]
     length_squared = delta_x * delta_x + delta_y * delta_y

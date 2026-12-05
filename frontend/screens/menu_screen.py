@@ -58,7 +58,7 @@ def renderMenuScreen():
     #Here you place the text of each button and the text that it returns to the main file
 
     button_specs = [
-        ("Iniciar partida", "game"),
+        ("Iniciar partida", "scenario_select"),
         ("Configurar grafos", "graph_config"),
         ("Salir", "quit"),
         ("Configuraciones partida", "game_settings"),

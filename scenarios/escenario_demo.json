@@ -1,0 +1,214 @@
+{
+  "elevated_graph": {
+    "vertices": [
+      {
+        "id": "B",
+        "x": 160,
+        "y": 820,
+        "vertex_type": "base",
+        "watch_radius": null,
+        "height": null
+      },
+      {
+        "id": "T1",
+        "x": 280,
+        "y": 540,
+        "vertex_type": "tower_candidate",
+        "watch_radius": 220,
+        "height": 20
+      },
+      {
+        "id": "T2",
+        "x": 540,
+        "y": 440,
+        "vertex_type": "tower_candidate",
+        "watch_radius": 240,
+        "height": 25
+      },
+      {
+        "id": "T3",
+        "x": 760,
+        "y": 300,
+        "vertex_type": "tower_candidate",
+        "watch_radius": 220,
+        "height": 20
+      },
+      {
+        "id": "H1",
+        "x": 780,
+        "y": 760,
+        "vertex_type": "helipad",
+        "watch_radius": null,
+        "height": null
+      },
+      {
+        "id": "N1",
+        "x": 420,
+        "y": 700,
+        "vertex_type": "transit",
+        "watch_radius": null,
+        "height": null
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "a": "B",
+        "b": "T1",
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": "e2",
+        "a": "B",
+        "b": "N1",
+        "walk_time": 3,
+        "moto_time": 1.5,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": "e3",
+        "a": "N1",
+        "b": "T2",
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": true,
+        "max_resistance": 2
+      },
+      {
+        "id": "e4",
+        "a": "T1",
+        "b": "T2",
+        "walk_time": 5,
+        "moto_time": 2.5,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": "e5",
+        "a": "T2",
+        "b": "T3",
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": true,
+        "max_resistance": 3
+      },
+      {
+        "id": "e6",
+        "a": "N1",
+        "b": "H1",
+        "walk_time": 5,
+        "moto_time": 2.5,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": "e7",
+        "a": "H1",
+        "b": "T3",
+        "walk_time": 6,
+        "moto_time": null,
+        "is_bridge": false,
+        "max_resistance": null
+      }
+    ]
+  },
+  "maze_graph": {
+    "vertices": [
+      {
+        "id": "IN",
+        "x": 100,
+        "y": 440,
+        "vertex_type": "entrance"
+      },
+      {
+        "id": "M1",
+        "x": 360,
+        "y": 420,
+        "vertex_type": null
+      },
+      {
+        "id": "M2",
+        "x": 520,
+        "y": 280,
+        "vertex_type": null
+      },
+      {
+        "id": "M3",
+        "x": 640,
+        "y": 540,
+        "vertex_type": null
+      },
+      {
+        "id": "OUT",
+        "x": 900,
+        "y": 320,
+        "vertex_type": "exit"
+      }
+    ],
+    "edges": [
+      {
+        "id": "c1",
+        "a": "IN",
+        "b": "M1",
+        "length": 260,
+        "speed": 20
+      },
+      {
+        "id": "c2",
+        "a": "M1",
+        "b": "M2",
+        "length": 210,
+        "speed": 18
+      },
+      {
+        "id": "c3",
+        "a": "M1",
+        "b": "M3",
+        "length": 300,
+        "speed": 22
+      },
+      {
+        "id": "c4",
+        "a": "M2",
+        "b": "OUT",
+        "length": 380,
+        "speed": 20
+      },
+      {
+        "id": "c5",
+        "a": "M3",
+        "b": "OUT",
+        "length": 340,
+        "speed": 24
+      }
+    ]
+  },
+  "convoy": {
+    "tank": 1,
+    "truck": 2,
+    "robot": 2
+  },
+  "soldiers": {
+    "infantry": 2,
+    "sniper": 1,
+    "artillery": 0
+  },
+  "helicopters": {
+    "count": 1,
+    "speed": 120,
+    "cost": 50,
+    "max_uses": 3
+  },
+  "parameters": {
+    "max_towers": 3,
+    "d0": 200,
+    "alpha": 1,
+    "beta": 0.5,
+    "initial_budget": 1000,
+    "rebuild_base_time": 5
+  }
+}
