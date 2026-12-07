@@ -36,6 +36,9 @@ game.load_scenario(data)          # errores del backend: ver sección 5
 - El front **solo llama métodos de `Simulation`** y lee los atributos de los objetos que esos métodos devuelven.
 - El front **no cambia** atributos de los objetos ni llama a sus métodos que cambian el estado (`move_to`, `take_damage`, `reserve`, `use`, `enable_edge`...). Eso lo hace `Simulation`.
 - El front **no modifica el código del backend**. Si necesitas algo nuevo, pídeselo a Val o a Fab.
+- Excepción acordada: la pantalla de configuración de partida usa `_check_counts(counts, keys)`,
+  `_check_helicopters(helicopters)` y `_check_parameters(parameters)` de `backend/loader/loader.py` para
+  validar el formulario. El backend **no las renombra ni cambia sus parámetros**.
 
 ---
 
@@ -114,6 +117,8 @@ if game.proposal_outdated:
 
 - **`get_budget()`** → diccionario `{"available": número, "reserved": número}`.
 - **`get_clock()`** → segundos del reloj lógico (empieza en 0).
+- **`get_time_limit()`** → segundos que dura la partida (hoy 300). Si el convoy no llega a la salida
+  antes, gana la resistencia. Úsalo en vez de escribir el 300 en el front.
 - **`game.parameters`** → dict con el bloque `"parameters"` del escenario (`max_towers`, `d0`, `alpha`, `beta`, `initial_budget`, `rebuild_base_time`), o `None` sin escenario. Solo lectura.
 - **`get_result()`** → `None` mientras se juega; al terminar, `"victory_elimination"`, `"victory_resistance"` o `"defeat"`.
 
@@ -292,6 +297,8 @@ Formato: **método** — tipo de error — dato que trae → mensaje sugerido.
   → "Falta o es inválido el valor {dato}."
 - `InvalidDataError` — `"convoy"`
   → "El convoy debe tener al menos una máquina."
+- `InvalidDataError` — un `id`, `a` o `b` de vértice o arista que no es texto (por ejemplo `1`)
+  → "Los ids deben ser texto: {dato}."
 - `NotFoundError` — `"base"`, `"entrance"` o `"exit"`
   → "El escenario no tiene {dato}."
 - `NotFoundError` — id del vértice de salida
@@ -315,6 +322,9 @@ falla, el grafo y todo lo demás quedan igual.
   → "El grafo solo se puede editar antes de iniciar la simulación."
 - `InvalidDataError` — nombre de la clave que falta en `data` (`"x"`, `"walk_time"`...)
   → "Falta el valor {dato}."
+- **`add_...`** — `InvalidDataError` — el `id`, `a` o `b` que no es texto. **Los ids que crea el front
+  deben ser texto** (`"1"`, no `1`).
+  → "Los ids deben ser texto: {dato}."
 - **`remove_elevated_vertex`** — `InvalidOperationError` — id de la base
   → "La base no se puede quitar."
 - **`remove_...`** — `NotFoundError` — id del vértice o de la arista
@@ -474,7 +484,9 @@ except ProjectError as error:
 
 - `"cancelled_orders"`: ids de los soldados con orden pendiente: reservados en torres, en traslados o en
   vuelos (todas se cancelan).
-- `"back_to_base"`: ids de los soldados presentes en la torre de `vertex_id` (si tiene torre).
+- `"back_to_base"`: ids de los soldados presentes en la torre de `vertex_id` (si tiene torre) y de los
+  soldados parados en ese vértice si es un helipuerto (status `"helipad"`). Al quitarlo, todos vuelven a
+  la base (status `"base"`).
 - **`game.route_outdated`** → `True` si se editó el grafo: la ruta de `get_convoy_route()` es la vieja
   hasta que se inicie. Solo lectura.
 
@@ -496,7 +508,7 @@ while running:
   Por dentro el reloj avanza en pasos fijos de 0,1 s, así que el resultado es el mismo con cualquier FPS.
   `get_clock()` sube de 0,1 en 0,1.
 - **`is_running()`** → `True` si ya inició y todavía no hay resultado.
-- Al llegar a 300 s sin derrota, `get_result()` pasa a `"victory_resistance"` y el reloj se detiene.
+- Al llegar a `get_time_limit()` segundos (300) sin derrota, `get_result()` pasa a `"victory_resistance"` y el reloj se detiene.
   Para jugar otro escenario, crea otro `Simulation()`.
 
 ### Compra de soldados y presupuesto (Fab)

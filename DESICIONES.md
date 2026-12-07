@@ -1288,16 +1288,65 @@
   `plan_defense()` al iniciar; ver Pendientes.
 - **Afecta:** `Simulation.load_scenario`, `Simulation.start`.
 
+### D113 — Pruebas de Fab con torres puestas a mano: se ajustan solo las pruebas
+- **Fecha:** 2026-12-07
+- **Decisión:** Las 17 pruebas de Fab que fallaban tras la fusión (D112) se arreglan cambiando solo cómo
+  preparan las torres. Una ayuda de prueba, `use_manual_towers(game, ids)` en `tests/helpers.py`, crea las
+  torres y deja `game.proposal` hecha con ellas (mismas claves que `plan_defense`: `tree_edges`, `towers`,
+  `covered_edges`, `total_coverage`) y `proposal_outdated = False`. Así `prepare_start()` no recalcula.
+  No cambia qué prueba cada prueba ni lo que espera; el código de Fab en `simulation.py` no se toca.
+- **Motivo:** Las pruebas querían probar puentes, traslados y vuelos con torres fijas, no la elección de
+  torres. Al iniciar, `prepare_start()` recalculaba la propuesta y borraba esas torres.
+- **Alternativas descartadas:**
+  - *Que lo arregle el Claude de Fab:* `backendV` quedaría con pruebas rotas mientras tanto.
+  - *Cambiar `prepare_start()` solo para las pruebas:* el código del juego no debe depender de las pruebas.
+- **Afecta:** `tests/helpers.py`, `tests/test_bridges.py`, `tests/test_ground.py`, `tests/test_helicopter.py`.
+
+### D114 — Quitar un helipuerto con soldados parados: vuelven a la base
+- **Fecha:** 2026-12-07
+- **Decisión:** Al quitar con `remove_elevated_vertex` un helipuerto, los soldados con status `"helipad"` y
+  `location_id` en ese vértice pasan a status `"base"` y `location_id` = base, igual que los de una torre
+  quitada (D101). `preview_edit(vertex_id)` los incluye en `"back_to_base"`.
+- **Motivo:** Si no, quedaban apuntando a un vértice que ya no existe (pendiente de D107).
+- **Alternativas descartadas:**
+  - *Prohibir quitar un helipuerto con soldados:* obliga al usuario a moverlos antes; no aporta nada.
+- **Afecta:** `Simulation._after_edit`, `Simulation.preview_edit`, nuevo ayudante `_standing_at_helipad`.
+
+### D115 — Los ids de vértices y aristas son texto
+- **Fecha:** 2026-12-07
+- **Decisión:** `id` de vértices y aristas, y los extremos `a` y `b` de las aristas, deben ser `str`. Si no,
+  `InvalidDataError(valor)`. Lo revisan las cuatro funciones de construcción del loader
+  (`build_elevated_vertex/edge`, `build_maze_vertex/edge`), que usan la carga y las ediciones. El front se
+  adapta al backend.
+- **Motivo:** Los desempates (por ejemplo D86) comparan ids; comparar un entero con un texto falla en Python.
+- **Alternativas descartadas:**
+  - *Convertir los ids a texto automáticamente:* esconde el error y `1` y `"1"` podrían chocar.
+- **Afecta:** `backend/loader/loader.py` (`_check_ids`), `docs/esquema_json.md`, `docs/guia_front.md`, el
+  editor de grafos del front (crea ids enteros).
+
+### D116 — El front usa `_check_counts`, `_check_helicopters` y `_check_parameters`
+- **Fecha:** 2026-12-07
+- **Decisión:** Estas tres funciones del loader las usa la pantalla de configuración de partida del front.
+  No se renombran ni cambian sus parámetros.
+- **Motivo:** Así el formulario valida con las mismas reglas que la carga del JSON.
+- **Alternativas descartadas:**
+  - *Hacerlas públicas (quitar el `_`):* no hace falta; basta con no tocarlas.
+- **Afecta:** `backend/loader/loader.py`, `docs/guia_front.md`, `CLAUDE.md`.
+
+### D117 — `get_time_limit()`: el front lee de ahí la duración de la partida
+- **Fecha:** 2026-12-07
+- **Decisión:** `Simulation.get_time_limit()` devuelve `TIME_LIMIT` (la constante de Fab, 300 s; no cambia).
+  El front deja de tener el 300 escrito.
+- **Motivo:** Un solo lugar para el límite; si cambia, el front no se entera tarde.
+- **Afecta:** `Simulation`, `docs/guia_front.md`, el HUD del front.
+
 ---
 
 ## 2. Decisiones pendientes
 
-- 17 pruebas de Fab fallan tras la fusión (D112): crean torres a mano (`game.towers[id] = Tower(id)`)
-  sin pedir la propuesta; al iniciar, `prepare_start()` llama `plan_defense()`, que en sus escenarios no
-  elige ninguna torre: borra las de la prueba y cancela los viajes hacia ellas. No se cambiaron; decidir
-  cómo arreglarlas (en `test_bridges.py`, `test_ground.py` y `test_helicopter.py`).
-- Soldados parados en un helipuerto que se quita con el grafo dinámico: hoy se quedan con un
-  `location_id` que ya no existe (D107). Decidir si vuelven a la base, como los de una torre (D101).
+- Para Serg (front): el editor de grafos crea ids enteros (`1`, `2`...) y con D115 se rechazan;
+  `_next_vertex_id` y `_next_edge_id` de `graph_config_editor.py` deben devolver texto. Hasta entonces
+  falla `test_frontend_game_flow`. Además, el HUD debe usar `get_time_limit()` en vez del 300 (D117).
 - Limpieza que encontró Fab: `# FRONT:` en el `raise` de `backend/algorithms/path.py`; primera línea
   "pasa#" y sección "Lo que no revisa la carga" desactualizada en `docs/esquema_json.md`.
 - Navegación reactiva del convoy: `choose_next_edge` (D72), de Val.

@@ -42,6 +42,13 @@ def _check_keys(block, block_name, keys):
             raise InvalidDataError(key)
 
 
+def _check_ids(item, keys):
+    # Los ids deben ser texto: el desempate es lexicográfico y comparar int con str falla
+    for key in keys:
+        if not isinstance(item[key], str):
+            raise InvalidDataError(item[key])
+
+
 def _check_list(block, key):
     if not isinstance(block[key], list):
         raise InvalidDataError(key)
@@ -85,12 +92,14 @@ def _check_helicopters(helicopters):
 
 def build_elevated_vertex(item):
     _check_keys(item, "vertices", EG_VERTEX_KEYS)
+    _check_ids(item, ("id",))
     return Vertex(item["id"], item["x"], item["y"], item["vertex_type"],
                   item["watch_radius"], item["height"])
 
 
 def build_elevated_edge(item):
     _check_keys(item, "edges", EG_EDGE_KEYS)
+    _check_ids(item, ("id", "a", "b"))
     return Edge(item["id"], item["a"], item["b"], walk_time=item["walk_time"],
                 moto_time=item["moto_time"], is_bridge=item["is_bridge"],
                 max_resistance=item["max_resistance"])
@@ -98,11 +107,13 @@ def build_elevated_edge(item):
 
 def build_maze_vertex(item):
     _check_keys(item, "vertices", MG_VERTEX_KEYS)
+    _check_ids(item, ("id",))
     return Vertex(item["id"], item["x"], item["y"], item["vertex_type"])
 
 
 def build_maze_edge(item):
     _check_keys(item, "edges", MG_EDGE_KEYS)
+    _check_ids(item, ("id", "a", "b"))
     return Edge(item["id"], item["a"], item["b"], length=item["length"], speed=item["speed"])
 
 

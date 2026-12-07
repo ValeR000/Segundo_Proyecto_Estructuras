@@ -5,7 +5,7 @@
 import unittest
 
 from backend.simulation.simulation import Simulation, walk_weight, moto_weight
-from backend.model.tower import Tower
+from tests.helpers import use_manual_towers
 from backend.graphs.edge import Edge
 from backend.errors import InvalidDataError, InvalidOperationError, NotFoundError
 from tests.test_clock import small_scenario
@@ -43,8 +43,7 @@ def ground_game():
     game = Simulation()
     game.load_scenario(data)
     game.set_rebuild_soldiers(1)
-    for vertex_id in ("T1", "T2", "T3"):
-        game.towers[vertex_id] = Tower(vertex_id)
+    use_manual_towers(game, ("T1", "T2", "T3"))
     return game
 
 

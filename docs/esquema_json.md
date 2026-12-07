@@ -28,7 +28,7 @@ Caminos y puentes por donde se mueven los soldados. Tiene dos listas: `vertices`
 
 ### Cada vértice
 
-- **`id`** — texto o número. Único dentro de GE.
+- **`id`** — texto (no número). Único dentro de GE.
 - **`x`**, **`y`** — número, ≥ 0.
 - **`vertex_type`** — texto, uno de:
   - `"base"` — punto de partida de los soldados. Debe haber **exactamente una**.
@@ -44,8 +44,8 @@ Caminos y puentes por donde se mueven los soldados. Tiene dos listas: `vertices`
 
 ### Cada arista
 
-- **`id`** — texto o número. Único dentro de GE.
-- **`a`**, **`b`** — ids de dos vértices distintos de GE.
+- **`id`** — texto (no número). Único dentro de GE.
+- **`a`**, **`b`** — ids (texto) de dos vértices distintos de GE.
 - **`walk_time`** — tiempo a pie: número > 0, o `null` si no se puede ir a pie.
 - **`moto_time`** — tiempo en moto: número > 0, o `null` si no se puede ir en moto.
   - Al menos uno de los dos (`walk_time` o `moto_time`) debe tener un número.
@@ -64,7 +64,7 @@ Corredores por donde avanza el convoy. Tiene dos listas: `vertices` y `edges`.
 
 ### Cada vértice
 
-- **`id`** — texto o número. Único dentro de GM.
+- **`id`** — texto (no número). Único dentro de GM.
 - **`x`**, **`y`** — número.
 - **`vertex_type`** — uno de:
   - `"entrance"` — entrada del convoy. Debe haber **exactamente una**.
@@ -73,12 +73,15 @@ Corredores por donde avanza el convoy. Tiene dos listas: `vertices` y `edges`.
 
 ### Cada arista
 
-- **`id`** — texto o número. Único dentro de GM.
-- **`a`**, **`b`** — ids de dos vértices distintos de GM.
+- **`id`** — texto (no número). Único dentro de GM.
+- **`a`**, **`b`** — ids (texto) de dos vértices distintos de GM.
 - **`length`** — longitud del corredor: número > 0.
 - **`speed`** — velocidad del convoy en ese corredor: número > 0.
 
 GE y GM usan las mismas coordenadas, pero no hay aristas entre ellos.
+
+Todos los ids (`id`, `a`, `b`) deben ser texto, por ejemplo `"1"` y no `1`. Si alguno no lo es, la carga
+falla con `InvalidDataError` y el dato es ese valor. Motivo: los desempates comparan ids como texto.
 
 ---
 

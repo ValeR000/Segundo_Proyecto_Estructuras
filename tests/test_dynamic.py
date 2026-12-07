@@ -5,7 +5,7 @@ import unittest
 from backend.graphs.MG import MazeGraph
 from backend.graphs.vertex import Vertex
 from backend.graphs.edge import Edge
-from backend.errors import InvalidOperationError
+from backend.errors import InvalidDataError, InvalidOperationError
 from backend.simulation.simulation import Simulation
 from tests.test_towers import scenario_data
 
@@ -174,6 +174,53 @@ class TestDynamicFlights(unittest.TestCase):  # D104: vuelo pendiente + edición
         self.assertEqual(helicopter.uses, 0)
         self.assertEqual(helicopter.location_id, "B")
         self.assertEqual(game.towers["T2"].reserved, [])
+
+
+class TestPart15(unittest.TestCase):  # Parte 15: helipuerto quitado e ids como texto
+
+    def test_remove_helipad_soldier_back_to_base(self):
+        game = Simulation()
+        game.load_scenario(scenario_data(2))
+        game.add_elevated_vertex({"id": "H", "x": 0, "y": 10, "vertex_type": "helipad",
+                                  "watch_radius": None, "height": None})
+        soldier = game.soldiers["infantry_1"]
+        soldier.status = "helipad"  # como si un vuelo lo hubiera dejado ahí
+        soldier.location_id = "H"
+
+        preview = game.preview_edit("H")
+        self.assertEqual(preview["back_to_base"], ["infantry_1"])
+
+        game.remove_elevated_vertex("H")
+
+        self.assertEqual(soldier.status, "base")
+        self.assertEqual(soldier.location_id, "B")
+
+    def test_load_with_integer_id_raises_and_nothing_changes(self):
+        game = Simulation()
+        game.load_scenario(scenario_data(2))
+        elevated_graph = game.elevated_graph
+        data = scenario_data(2)
+        data["elevated_graph"]["vertices"][0]["id"] = 1
+
+        with self.assertRaises(InvalidDataError) as error:
+            game.load_scenario(data)
+
+        self.assertEqual(error.exception.args, (1,))
+        self.assertIs(game.elevated_graph, elevated_graph)
+        self.assertIn("B", game.elevated_graph.vertices)
+
+    def test_add_edge_with_integer_end_raises(self):
+        game = Simulation()
+        game.load_scenario(scenario_data(2))
+
+        with self.assertRaises(InvalidDataError) as error:
+            game.add_elevated_edge({"id": "e9", "a": "B", "b": 2, "walk_time": 1, "moto_time": 1,
+                                    "is_bridge": False, "max_resistance": None})
+
+        self.assertEqual(error.exception.args, (2,))
+        self.assertNotIn("e9", game.elevated_graph.edges)
+        self.assertFalse(game.proposal_outdated)
+
 
 if __name__ == "__main__":
     unittest.main()

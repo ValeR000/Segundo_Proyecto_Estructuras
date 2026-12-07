@@ -197,6 +197,11 @@ Aquí solo una línea por decisión.
 - D110 — `backendF` sigue activa; antes de trabajar, `git merge origin/backendV` en `backendF`.
 - D111 — Cancelar una orden deshace traslados y vuelos: el soldado vuelve a su origen (implementa D104).
 - D112 — `load_scenario` llama `reset_fab_state()`; `start()` llama `prepare_start()` (D79, D95).
+- D113 — Pruebas de Fab con torres a mano: `use_manual_towers` deja la propuesta hecha; solo cambian las pruebas.
+- D114 — Quitar un helipuerto: sus soldados parados vuelven a la base; `preview_edit` los avisa.
+- D115 — Ids de vértices y aristas (y `a`, `b`) son texto; si no, `InvalidDataError(valor)`.
+- D116 — El front usa `_check_counts`, `_check_helicopters` y `_check_parameters`: no se renombran.
+- D117 — `get_time_limit()` devuelve `TIME_LIMIT`; el front no escribe el 300.
 
 ---
 
@@ -244,13 +249,15 @@ Segundo_Proyecto_Estructuras/
 │   │   └── transport.py   → Transport, Foot, Motorcycle, Helicopter
 │   ├── loader/            → leer y validar el JSON, construir GE y GM
 │   │   ├── __init__.py
-│   │   └── loader.py      → build_scenario(data)
+│   │   └── loader.py      → build_scenario(data); el front usa _check_counts, _check_helicopters y
+│   │                        _check_parameters: no se renombran ni cambian sus parámetros (D116)
 │   └── simulation/        → reloj lógico, movimiento, combate, puentes, presupuesto, condiciones de fin
 │       ├── __init__.py
 │       └── simulation.py  → clase Simulation (puerta del front)
 ├── frontend/              → interfaz Pygame (vacía; la organiza Serg)
 └── tests/                 → tests de algoritmos que corren sin Pygame (unittest, D89)
     ├── __init__.py
+    ├── helpers.py         → use_manual_towers(game, ids): torres a mano con la propuesta hecha (D113)
     ├── test_dijkstra.py   → Dijkstra, path y load_scenario (Partes 7.1 y 7.2)
     ├── test_prim.py       → Prim y D_T con path (Parte 9)
     ├── test_towers.py     → select_towers, plan_defense y prepare_start (Parte 10)
@@ -581,6 +588,29 @@ Las demás carpetas hoja contienen solo `.gitkeep`.
 - **Por qué:** Parte 14 pedida por Val. `python -m unittest discover tests`: 116 pruebas; pasan las 29 de
   Val; fallan 17 de Fab porque crean torres a mano y ahora `start()` llama `prepare_start()` (Pendientes).
 - **Estado:** fusión preparada sin commit; pendiente de revisión y commit de Val.
+
+### 2026-12-07 — Limpieza de `.gitkeep`
+- **Qué:** Se borró `tests/.gitkeep` (la carpeta ya tiene archivos). `frontend/.gitkeep` y
+  `scenarios/.gitkeep` ya estaban borrados en local. Se conservan `backend/structures/.gitkeep` y
+  `frontend/media/images/units/.gitkeep` porque esas carpetas siguen vacías.
+- **Dónde:** `tests/`, `frontend/`, `scenarios/`.
+- **Por qué:** Pedido de Val.
+- **Estado:** sin commit; pendiente de aprobación de Val.
+
+### 2026-12-07 — Parte 15: arreglos después de la fusión
+- **Qué:**
+  - `tests/helpers.py` con `use_manual_towers(game, ids)`; la usan `test_bridges.py`, `test_ground.py` y
+    `test_helicopter.py` en lugar de crear `Tower` a mano. Las 17 pruebas de Fab vuelven a pasar.
+  - `simulation.py`: al quitar un helipuerto, sus soldados parados vuelven a la base y `preview_edit` los
+    lista en `"back_to_base"` (`_standing_at_helipad`); nuevo `get_time_limit()`.
+  - `loader.py`: `_check_ids` en las cuatro funciones de construcción (ids, `a` y `b` deben ser texto).
+  - `tests/test_dynamic.py`: 3 pruebas nuevas (helipuerto, carga con id entero, arista con extremo entero).
+  - `docs/guia_front.md` y `docs/esquema_json.md` actualizados. Registradas D113–D117.
+- **Dónde:** `backend/loader/loader.py`, `backend/simulation/simulation.py`, `tests/`, `docs/`, `DESICIONES.md`.
+- **Por qué:** Parte 15 pedida por Val.
+- **Abierto:** `scenarios/PEAKKKK.json` (sin seguimiento) usa ids enteros y ya no carga. El editor del front
+  crea ids enteros: falla `test_frontend_game_flow` (código de Serg, no se tocó).
+- **Estado:** sin commit; pendiente de aprobación de Val.
 
 ---
 
