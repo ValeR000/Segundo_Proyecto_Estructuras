@@ -67,6 +67,11 @@ def _parse_number(raw_value, parser, label):
 def renderGameSettingsScreen(scenario_settings=None):
     pygame.init()
     reset_font_cache()
+    
+    pygame.mixer.init()
+    pygame.mixer.music.load(str(MEDIA_DIR / "audio" / "settings.mp3"))
+    pygame.mixer.music.play(-1)
+
 
     pygame.display.set_caption("La derrota del general P. Tardo")
     pygame.display.set_icon(pygame.image.load(str(MEDIA_DIR / "images" / "logo.png")))

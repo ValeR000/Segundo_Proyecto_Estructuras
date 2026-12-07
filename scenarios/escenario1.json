@@ -1,0 +1,521 @@
+{
+  "elevated_graph": {
+    "vertices": [
+      {
+        "id": 1,
+        "x": 524.0,
+        "y": 491.1,
+        "vertex_type": "base",
+        "watch_radius": null,
+        "height": null
+      },
+      {
+        "id": 2,
+        "x": 293.4,
+        "y": 801.4,
+        "vertex_type": "tower_candidate",
+        "watch_radius": 180,
+        "height": 20
+      },
+      {
+        "id": 3,
+        "x": 176.4,
+        "y": 684.5,
+        "vertex_type": "tower_candidate",
+        "watch_radius": 180,
+        "height": 20
+      },
+      {
+        "id": 4,
+        "x": 372.0,
+        "y": 368.8,
+        "vertex_type": "tower_candidate",
+        "watch_radius": 180,
+        "height": 20
+      },
+      {
+        "id": 5,
+        "x": 722.8,
+        "y": 164.8,
+        "vertex_type": "tower_candidate",
+        "watch_radius": 180,
+        "height": 20
+      },
+      {
+        "id": 6,
+        "x": 910.9,
+        "y": 91.4,
+        "vertex_type": "tower_candidate",
+        "watch_radius": 180,
+        "height": 20
+      },
+      {
+        "id": 7,
+        "x": 873.7,
+        "y": 366.7,
+        "vertex_type": "helipad",
+        "watch_radius": null,
+        "height": null
+      },
+      {
+        "id": 8,
+        "x": 601.6,
+        "y": 686.6,
+        "vertex_type": "tower_candidate",
+        "watch_radius": 180,
+        "height": 20
+      },
+      {
+        "id": 9,
+        "x": 777.0,
+        "y": 423.0,
+        "vertex_type": "tower_candidate",
+        "watch_radius": 180,
+        "height": 20
+      },
+      {
+        "id": 10,
+        "x": 471.9,
+        "y": 122.2,
+        "vertex_type": "helipad",
+        "watch_radius": null,
+        "height": null
+      },
+      {
+        "id": 11,
+        "x": 594.2,
+        "y": 435.8,
+        "vertex_type": "transit",
+        "watch_radius": null,
+        "height": null
+      }
+    ],
+    "edges": [
+      {
+        "id": 1,
+        "a": 11,
+        "b": 5,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 2,
+        "a": 5,
+        "b": 6,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 3,
+        "a": 6,
+        "b": 9,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 4,
+        "a": 9,
+        "b": 11,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 5,
+        "a": 11,
+        "b": 1,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 7,
+        "a": 4,
+        "b": 1,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 8,
+        "a": 1,
+        "b": 3,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 9,
+        "a": 3,
+        "b": 2,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 6,
+        "a": 1,
+        "b": 4,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 10,
+        "a": 3,
+        "b": 4,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 11,
+        "a": 4,
+        "b": 3,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 12,
+        "a": 3,
+        "b": 11,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 13,
+        "a": 11,
+        "b": 8,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 14,
+        "a": 8,
+        "b": 2,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 15,
+        "a": 2,
+        "b": 9,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      },
+      {
+        "id": 16,
+        "a": 6,
+        "b": 11,
+        "walk_time": 4,
+        "moto_time": 2,
+        "is_bridge": false,
+        "max_resistance": null
+      }
+    ]
+  },
+  "maze_graph": {
+    "vertices": [
+      {
+        "id": 1,
+        "x": 34.4,
+        "y": 960.4,
+        "vertex_type": "entrance"
+      },
+      {
+        "id": 2,
+        "x": 955.2,
+        "y": 51.0,
+        "vertex_type": "exit"
+      },
+      {
+        "id": 3,
+        "x": 946.9,
+        "y": 237.5,
+        "vertex_type": null
+      },
+      {
+        "id": 4,
+        "x": 770.8,
+        "y": 50.0,
+        "vertex_type": null
+      },
+      {
+        "id": 5,
+        "x": 839.6,
+        "y": 135.4,
+        "vertex_type": null
+      },
+      {
+        "id": 6,
+        "x": 403.1,
+        "y": 137.5,
+        "vertex_type": null
+      },
+      {
+        "id": 7,
+        "x": 610.4,
+        "y": 310.4,
+        "vertex_type": null
+      },
+      {
+        "id": 8,
+        "x": 901.0,
+        "y": 537.5,
+        "vertex_type": null
+      },
+      {
+        "id": 9,
+        "x": 262.5,
+        "y": 344.8,
+        "vertex_type": null
+      },
+      {
+        "id": 10,
+        "x": 693.8,
+        "y": 636.5,
+        "vertex_type": null
+      },
+      {
+        "id": 11,
+        "x": 255.2,
+        "y": 533.3,
+        "vertex_type": null
+      },
+      {
+        "id": 12,
+        "x": 474.0,
+        "y": 812.5,
+        "vertex_type": null
+      },
+      {
+        "id": 13,
+        "x": 213.5,
+        "y": 819.8,
+        "vertex_type": null
+      },
+      {
+        "id": 14,
+        "x": 100.0,
+        "y": 627.1,
+        "vertex_type": null
+      },
+      {
+        "id": 15,
+        "x": 325.0,
+        "y": 925.0,
+        "vertex_type": null
+      }
+    ],
+    "edges": [
+      {
+        "id": 1,
+        "a": 1,
+        "b": 14,
+        "length": 339.7,
+        "speed": 20
+      },
+      {
+        "id": 2,
+        "a": 1,
+        "b": 15,
+        "length": 292.7,
+        "speed": 20
+      },
+      {
+        "id": 3,
+        "a": 15,
+        "b": 13,
+        "length": 153.3,
+        "speed": 20
+      },
+      {
+        "id": 4,
+        "a": 13,
+        "b": 14,
+        "length": 223.6,
+        "speed": 20
+      },
+      {
+        "id": 5,
+        "a": 13,
+        "b": 7,
+        "length": 645.8,
+        "speed": 20
+      },
+      {
+        "id": 6,
+        "a": 13,
+        "b": 11,
+        "length": 289.5,
+        "speed": 20
+      },
+      {
+        "id": 7,
+        "a": 13,
+        "b": 12,
+        "length": 260.6,
+        "speed": 20
+      },
+      {
+        "id": 8,
+        "a": 15,
+        "b": 10,
+        "length": 468.2,
+        "speed": 20
+      },
+      {
+        "id": 9,
+        "a": 10,
+        "b": 2,
+        "length": 641.2,
+        "speed": 20
+      },
+      {
+        "id": 10,
+        "a": 7,
+        "b": 8,
+        "length": 368.8,
+        "speed": 20
+      },
+      {
+        "id": 11,
+        "a": 8,
+        "b": 3,
+        "length": 303.5,
+        "speed": 20
+      },
+      {
+        "id": 12,
+        "a": 10,
+        "b": 8,
+        "length": 229.6,
+        "speed": 20
+      },
+      {
+        "id": 13,
+        "a": 8,
+        "b": 5,
+        "length": 406.8,
+        "speed": 20
+      },
+      {
+        "id": 14,
+        "a": 5,
+        "b": 2,
+        "length": 143.1,
+        "speed": 20
+      },
+      {
+        "id": 15,
+        "a": 3,
+        "b": 2,
+        "length": 186.7,
+        "speed": 20
+      },
+      {
+        "id": 16,
+        "a": 4,
+        "b": 2,
+        "length": 184.4,
+        "speed": 20
+      },
+      {
+        "id": 17,
+        "a": 6,
+        "b": 4,
+        "length": 378.0,
+        "speed": 20
+      },
+      {
+        "id": 18,
+        "a": 7,
+        "b": 4,
+        "length": 305.8,
+        "speed": 20
+      },
+      {
+        "id": 19,
+        "a": 6,
+        "b": 9,
+        "length": 250.5,
+        "speed": 20
+      },
+      {
+        "id": 20,
+        "a": 9,
+        "b": 14,
+        "length": 325.7,
+        "speed": 20
+      },
+      {
+        "id": 21,
+        "a": 14,
+        "b": 11,
+        "length": 181.3,
+        "speed": 20
+      },
+      {
+        "id": 22,
+        "a": 11,
+        "b": 9,
+        "length": 188.6,
+        "speed": 20
+      },
+      {
+        "id": 23,
+        "a": 9,
+        "b": 4,
+        "length": 587.6,
+        "speed": 20
+      }
+    ]
+  },
+  "convoy": {
+    "tank": 1,
+    "truck": 2,
+    "robot": 2
+  },
+  "soldiers": {
+    "infantry": 2,
+    "sniper": 1,
+    "artillery": 0
+  },
+  "helicopters": {
+    "count": 1,
+    "speed": 120,
+    "cost": 50,
+    "max_uses": 3
+  },
+  "parameters": {
+    "max_towers": 3,
+    "d0": 200,
+    "alpha": 1,
+    "beta": 0.5,
+    "initial_budget": 1000,
+    "rebuild_base_time": 5
+  }
+}

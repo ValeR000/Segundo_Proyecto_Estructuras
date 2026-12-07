@@ -57,6 +57,12 @@ def _run_editor_loop(graph_data=None, simulation=None, scenario_settings=None):
 
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 if editor.edge_start_vertex is None and not editor.input_active:
+                    if editor.selected_vertex is not None:
+                        editor.select_vertex(None)
+                        continue
+                    if editor.selected_edge is not None:
+                        editor.select_edge(None)
+                        continue
                     pygame.quit()
                     next_state = "scenario_select" if simulation is not None else "menu"
                     return next_state, editor

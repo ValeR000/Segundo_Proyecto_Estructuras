@@ -141,6 +141,8 @@ class GraphConfigEditor:
                     clicked_vertex = active_sprites.get_vertex_at_position(visor, event.pos)
                     if clicked_vertex is not None:
                         self.select_vertex(clicked_vertex)
+                        if self.current_mode == "place_vertex":
+                            self.current_mode = None
                     elif self.current_mode == "place_vertex":
                         self.add_vertex(visor.screen_to_world(event.pos))
                     else:
@@ -467,7 +469,7 @@ class GraphConfigEditor:
                     self._set_status(format_project_error(exc, context="edit"))
                     return
                 self._active_sprites().sync_graph()
-                self.select_vertex(self._active_graph().vertices.get(vertex_id))
+                self.select_vertex(None)
 
             self._run_or_confirm_simulation_edit(None, execute)
             return
@@ -481,7 +483,7 @@ class GraphConfigEditor:
         except ProjectError as exc:
             self._set_status(format_project_error(exc, context="edit"))
             return
-        self.select_vertex(vertex)
+        self.select_vertex(None)
 
     def _handle_edge_click(self, position, visor):
         graph = self._active_graph()
