@@ -1344,9 +1344,6 @@
 
 ## 2. Decisiones pendientes
 
-- Para Serg (front): el editor de grafos crea ids enteros (`1`, `2`...) y con D115 se rechazan;
-  `_next_vertex_id` y `_next_edge_id` de `graph_config_editor.py` deben devolver texto. Hasta entonces
-  falla `test_frontend_game_flow`. Además, el HUD debe usar `get_time_limit()` en vez del 300 (D117).
 - Limpieza que encontró Fab: `# FRONT:` en el `raise` de `backend/algorithms/path.py`; primera línea
   "pasa#" y sección "Lo que no revisa la carga" desactualizada en `docs/esquema_json.md`.
 - Navegación reactiva del convoy: `choose_next_edge` (D72), de Val.
