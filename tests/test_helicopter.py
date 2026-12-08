@@ -5,7 +5,7 @@
 import unittest
 
 from backend.simulation.simulation import Simulation
-from backend.model.tower import Tower
+from tests.helpers import use_manual_towers
 from backend.errors import InvalidDataError, InvalidOperationError, NotFoundError
 from tests.test_clock import small_scenario
 
@@ -36,8 +36,7 @@ def heli_game(budget=1000, helicopters=1, max_uses=3, towers=("T1", "T2", "T4"))
     game = Simulation()
     game.load_scenario(data)
     game.set_rebuild_soldiers(1)
-    for vertex_id in towers:
-        game.towers[vertex_id] = Tower(vertex_id)
+    use_manual_towers(game, towers)
     return game
 
 

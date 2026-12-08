@@ -112,6 +112,9 @@ class Simulation:
     def get_proposal(self):
         return self.proposal
 
+    def get_time_limit(self):
+        return TIME_LIMIT
+
     # --- Acciones ---
 
     def load_scenario(self, data):
@@ -329,14 +332,29 @@ class Simulation:
         if removed_vertex_id in self.towers:
             self._remove_tower(removed_vertex_id)
 
+        for soldier_id in self._standing_at_helipad(removed_vertex_id):
+            soldier = self.soldiers[soldier_id]
+            soldier.status = "base"
+            soldier.location_id = self.elevated_graph.base_id
+
         self.proposal_outdated = True
         self.route_outdated = True
+
+    def _standing_at_helipad(self, vertex_id):  # soldados parados en ese helipuerto
+        result = []
+        for soldier in self.soldiers.values():
+            if soldier.status == "helipad" and soldier.location_id == vertex_id:
+                result.append(soldier.id)
+        return result
 
     def preview_edit(self, vertex_id=None):
         back_to_base = []
         if vertex_id in self.towers:
             for soldier_id in self.towers[vertex_id].soldiers:
                 back_to_base.append(soldier_id)
+
+        for soldier_id in self._standing_at_helipad(vertex_id):
+            back_to_base.append(soldier_id)
 
         return {"cancelled_orders": self._pending_orders(), "back_to_base": back_to_base}
 

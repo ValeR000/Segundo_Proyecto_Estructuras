@@ -5,7 +5,7 @@
 import unittest
 
 from backend.simulation.simulation import Simulation
-from backend.model.tower import Tower
+from tests.helpers import use_manual_towers
 from backend.errors import InvalidOperationError
 from tests.test_clock import small_scenario
 
@@ -28,9 +28,11 @@ def make_game(edges, extra_vertices, rebuild_soldiers, infantry=6):
     game = Simulation()
     game.load_scenario(data)
     game.set_rebuild_soldiers(rebuild_soldiers)
+    tower_ids = []
     for vertex in vertices:
         if vertex["id"] != "B":
-            game.towers[vertex["id"]] = Tower(vertex["id"])
+            tower_ids.append(vertex["id"])
+    use_manual_towers(game, tower_ids)
     return game
 
 
