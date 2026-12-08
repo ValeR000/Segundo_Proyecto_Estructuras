@@ -1,5 +1,5 @@
-# Pruebas del reloj lógico (tarea 1 de Fab). Se ejecutan sin Pygame:
-#   python -m unittest tests.test_clock -v     (desde la raíz del proyecto)
+# Fab: tests of the logical clock (Fab's task 1). They run without Pygame:
+#   python -m unittest tests.test_clock -v     (from the root of the project)
 
 import unittest
 
@@ -8,7 +8,8 @@ from backend.errors import InvalidDataError, InvalidOperationError
 
 
 def small_scenario():
-    """Devuelve un escenario mínimo válido como dict (el mismo formato del JSON, sin crear archivos)."""
+    """Fab. Returns a small valid scenario as a dict (the same format as the JSON, without creating files).
+    Many test files use it."""
     return {
         "elevated_graph": {
             "vertices": [
@@ -25,7 +26,7 @@ def small_scenario():
                 {"id": "IN", "x": 0, "y": 10, "vertex_type": "entrance"},
                 {"id": "OUT", "x": 10, "y": 10, "vertex_type": "exit"},
             ],
-            "edges": [{"id": "c1", "a": "IN", "b": "OUT", "length": 1000, "speed": 1}],  # 1000 s: no llega en 300 s
+            "edges": [{"id": "c1", "a": "IN", "b": "OUT", "length": 1000, "speed": 1}],  # 1000 s: it does not arrive in 300 s
         },
         "convoy": {"tank": 1, "truck": 0, "robot": 0},
         "soldiers": {"infantry": 1, "sniper": 0, "artillery": 0},
@@ -36,7 +37,7 @@ def small_scenario():
 
 
 def started_game():
-    """Crea una simulación con el escenario mínimo cargada e iniciada."""
+    """Fab. Creates a simulation with the small scenario loaded and started."""
     game = Simulation()
     game.load_scenario(small_scenario())
     game.set_rebuild_soldiers(1)
@@ -44,23 +45,23 @@ def started_game():
     return game
 
 
-class TestClock(unittest.TestCase):  # Comprueba inicio, avance por pasos fijos y fin por tiempo
+class TestClock(unittest.TestCase):  # Checks the start, the fixed steps and the end by time
 
     def test_reset_in_init(self):
-        """Al crear Simulation ya existen los atributos de Fab en cero."""
+        """When Simulation is created, Fab's attributes already exist and are at zero."""
         game = Simulation()
         self.assertEqual(game.ticks, 0)
         self.assertEqual(game.pending_time, 0.0)
 
     def test_start_without_scenario(self):
-        """Sin escenario no se puede iniciar."""
+        """Without a scenario the game can not start."""
         game = Simulation()
         with self.assertRaises(InvalidOperationError):
             game.start()
         self.assertFalse(game.started)
 
     def test_start_without_rebuild_soldiers(self):
-        """Sin N de reconstrucción no se puede iniciar y nada cambia."""
+        """Without the N of rebuilding the game can not start and nothing changes."""
         game = Simulation()
         game.load_scenario(small_scenario())
         with self.assertRaises(InvalidOperationError):
@@ -68,20 +69,20 @@ class TestClock(unittest.TestCase):  # Comprueba inicio, avance por pasos fijos 
         self.assertFalse(game.started)
 
     def test_start_twice(self):
-        """Iniciar dos veces es un error."""
+        """Starting twice is an error."""
         game = started_game()
         with self.assertRaises(InvalidOperationError):
             game.start()
 
     def test_update_before_start_does_nothing(self):
-        """Antes de iniciar, update no mueve el reloj."""
+        """Before the start, update does not move the clock."""
         game = Simulation()
         game.load_scenario(small_scenario())
         game.update(5)
         self.assertEqual(game.get_clock(), 0)
 
     def test_invalid_dt(self):
-        """dt negativo, infinito, texto o booleano lanza InvalidDataError y no cambia nada."""
+        """A negative, infinite, text or boolean dt raises InvalidDataError and nothing changes."""
         game = started_game()
         for dt in (-1, float("inf"), float("nan"), "1", True, None):
             with self.assertRaises(InvalidDataError):
@@ -90,7 +91,7 @@ class TestClock(unittest.TestCase):  # Comprueba inicio, avance por pasos fijos 
         self.assertEqual(game.pending_time, 0.0)
 
     def test_small_dt_accumulates(self):
-        """Dos frames de 0,05 s completan un paso de 0,1 s."""
+        """Two frames of 0.05 s make one step of 0.1 s."""
         game = started_game()
         game.update(0.05)
         self.assertEqual(game.get_clock(), 0)
@@ -98,7 +99,7 @@ class TestClock(unittest.TestCase):  # Comprueba inicio, avance por pasos fijos 
         self.assertEqual(game.get_clock(), 0.1)
 
     def test_independent_of_fps(self):
-        """2 s a 30, 60 y 144 FPS, o en un solo update, dejan el mismo reloj."""
+        """2 s at 30, 60 and 144 FPS, or in only one update, leave the same clock."""
         for fps in (30, 60, 144):
             game = started_game()
             for _ in range(2 * fps):
@@ -109,7 +110,7 @@ class TestClock(unittest.TestCase):  # Comprueba inicio, avance por pasos fijos 
         self.assertEqual(game.get_clock(), 2.0)
 
     def test_victory_by_resistance(self):
-        """Al llegar a 300 s gana la resistencia y el reloj se detiene."""
+        """At 300 s the resistance wins and the clock stops."""
         game = started_game()
         game.update(TIME_LIMIT - 0.1)
         self.assertIsNone(game.get_result())
@@ -122,14 +123,14 @@ class TestClock(unittest.TestCase):  # Comprueba inicio, avance por pasos fijos 
         self.assertEqual(game.get_clock(), 300.0)
 
     def test_big_dt_stops_at_limit(self):
-        """Un solo update enorme no pasa de 300 s."""
+        """One huge update does not go past 300 s."""
         game = started_game()
         game.update(1000)
         self.assertEqual(game.get_clock(), 300.0)
         self.assertEqual(game.get_result(), "victory_resistance")
 
     def test_load_after_start_rejected(self):
-        """Con la simulación iniciada no se carga otro escenario (regla de Valery, D56)."""
+        """When the game started, another scenario can not be loaded (Valery's rule, D56)."""
         game = started_game()
         with self.assertRaises(InvalidOperationError):
             game.load_scenario(small_scenario())

@@ -1,38 +1,41 @@
-# Reconstruye el camino a partir de la etiqueta (sirve para Dijkstra y para Prim)
+# PATH: rebuilds the path from a label (it works for the label of Dijkstra and for the label of Prim)
 
-# recibe el grafo, la etiqueta que devolvio dijkstra, el vertice al que quiero llegar y la funcion de peso.
-# Devuelve el camino en orden: los vertices, los corredores y cuanto cuesta en total.
-# Lo arma de atras hacia adelante: empieza en el destino y va preguntando "¿de donde vine?" hasta llegar al inicio.
+# It receives the graph, the label that Dijkstra (or Prim) returned, the vertex I want to reach and the weight function.
+# It returns the path in order: the vertices, the corridors and how much it costs in total.
+# It builds it from the end back to the start: it begins at the destination and keeps asking
+# "where did I come from?" until it gets to the start.
 
 from backend.errors import NotFoundError
 
 def path(graph, label, destination, weight):
-    """Devuelve (vertices, edges, cost) en orden inicio -> destino.
-    El costo suma weight(edge) de cada arista; no se lee de la etiqueta porque en Prim
-    la etiqueta guarda solo el peso de la última arista."""
+    """Returns (vertices, edges, cost) in order start -> destination.
+    vertices are ids, edges are Edge objects and cost is a number.
+    The cost adds weight(edge) of each edge; it is not read from the label because in Prim
+    the label only keeps the weight of the last edge.
+    If the destination is not in the label, there is no path: raises NotFoundError(destination)."""
 
-    if destination not in label: #si el destino no esta en la etiqueta es porque no hay camino hasta el
-        raise NotFoundError(destination)  # FRONT: no hay camino hasta {destination}
+    if destination not in label: # if the destination is not in the label, it is because there is no path to it
+        raise NotFoundError(destination)  # there is no path to destination
 
-    vertices = [] #ids de los vertices del camino
-    edges = [] #corredores del camino (objetos Edge)
-    cost = 0 #suma de los pesos del camino
-    current = destination #arranca en el destino y va para atras
+    vertices = [] # ids of the vertices of the path
+    edges = [] # corridors of the path (Edge objects)
+    cost = 0 # sum of the weights of the path
+    current = destination # it starts at the destination and goes backwards
 
-    while current is not None: #el inicio tiene previo None, ahi para
-        vertices.append(current) #guarda el vertice donde va
-        previous, edge_id, _ = label[current] #saca de la etiqueta de donde vino y por que corredor (el costo no lo usa, por eso _)
+    while current is not None: # the start has previous None; it stops there
+        vertices.append(current) # saves the vertex where it is
+        previous, edge_id, _ = label[current] # takes from the label where it came from and by which corridor (the cost is not used, that is why _)
 
-        if edge_id is not None: #el inicio no tiene corredor de llegada
-            edge = graph.get_edge(edge_id) #busca el corredor por su id (con clase graph)
-            edges.append(edge) #lo guarda
-            cost = cost + weight(edge) #suma lo que cuesta pasar por ese corredor
+        if edge_id is not None: # the start has no arrival corridor
+            edge = graph.get_edge(edge_id) # looks for the corridor by its id (with the Graph class)
+            edges.append(edge) # saves it
+            cost = cost + weight(edge) # adds how much it costs to go through that corridor
 
-        current = previous #salta al vertice de donde vino
+        current = previous # jumps to the vertex it came from
 
-    vertices.reverse() #quedaron de destino a inicio, se voltean para que queden inicio -> destino
+    vertices.reverse() # they are destination -> start, so they are turned around to be start -> destination
     edges.reverse()
     return vertices, edges, cost
 
-#EJEMPLO: si la etiqueta dice OUT viene de B por c4, B viene de IN por c3 e IN viene de None,
-# recorre OUT -> B -> IN, lo voltea y queda IN -> B -> OUT con los corredores c3, c4.
+# EXAMPLE: if the label says OUT comes from B by c4, B comes from IN by c3 and IN comes from None,
+# it walks OUT -> B -> IN, turns it around and gets IN -> B -> OUT with the corridors c3, c4.

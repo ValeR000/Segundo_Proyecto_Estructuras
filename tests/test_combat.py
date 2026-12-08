@@ -1,6 +1,6 @@
-# Pruebas del combate (tarea 3 de Fab). Se ejecutan sin Pygame:
-#   python -m unittest discover tests -v     (desde la raíz del proyecto)
-# Las torres se crean a mano porque la elección de torres todavía no existe (P10).
+# Fab: tests of the combat (Fab's task 3). They run without Pygame:
+#   python -m unittest discover tests -v     (from the root of the project)
+# The towers are created by hand, so these tests do not depend on the tower selection.
 
 import unittest
 
@@ -12,9 +12,9 @@ from tests.test_clock import small_scenario
 
 
 def combat_game(convoy, soldiers, beta=0.5):
-    """Crea una simulación con la torre T1 (x=5, y=5, altura 3) construida y el convoy en IN (0, 10).
-    La distancia de T1 al convoy es raíz(50) ≈ 7,07. Con beta 0,5: infantería alcanza 12,5.
-    convoy y soldiers son dicts de cantidades por tipo, como en el JSON."""
+    """Fab. Creates a simulation with the tower T1 (x=5, y=5, height 3) built and the convoy at IN (0, 10).
+        The distance from T1 to the convoy is sqrt(50) = 7.07. With beta 0.5: infantry reaches 12.5.
+        convoy and soldiers are dicts of amounts by type, like in the JSON."""
     data = small_scenario()
     data["convoy"] = {"tank": 0, "truck": 0, "robot": 0}
     data["soldiers"] = {"infantry": 0, "sniper": 0, "artillery": 0}
@@ -29,38 +29,38 @@ def combat_game(convoy, soldiers, beta=0.5):
 
 
 def put_in_tower(game, soldier_id):
-    """Reserva un cupo en T1 y hace llegar al soldado (como lo harán los traslados)."""
+    """Fab. Reserves a place in T1 and makes the soldier arrive (like the trips do)."""
     game.towers["T1"].reserve(soldier_id)
     game._arrive_at_tower(soldier_id, "T1")
 
 
 def machine(game, machine_id):
-    """Busca una máquina del convoy por su id."""
+    """Fab. Looks for a machine of the convoy by its id."""
     for m in game.convoy.machines:
         if m.id == machine_id:
             return m
     return None
 
 
-class TestEffectiveRange(unittest.TestCase):  # Comprueba la fórmula Ref = Rbase·(1 + β·z)
+class TestEffectiveRange(unittest.TestCase):  # Checks the formula Ref = Rbase * (1 + beta * z)
 
     def test_formula(self):
-        """5 · (1 + 0,5 · 3) = 12,5; con beta 0 o altura 0 queda el alcance base."""
+        """5 * (1 + 0.5 * 3) = 12.5; with beta 0 or height 0 it is the base range."""
         self.assertEqual(effective_range(5, 0.5, 3), 12.5)
         self.assertEqual(effective_range(20, 0, 7), 20)
         self.assertEqual(effective_range(15, 2, 0), 15)
 
     def test_invalid_values(self):
-        """Negativos, texto, None o booleanos lanzan InvalidDataError."""
+        """Negative numbers, text, None or booleans raise InvalidDataError."""
         for args in ((-1, 0, 0), (5, -0.1, 0), (5, 0, -2), ("5", 0, 0), (5, None, 0), (5, 0, True)):
             with self.assertRaises(InvalidDataError):
                 effective_range(*args)
 
 
-class TestArrive(unittest.TestCase):  # Comprueba la llegada de un soldado a una torre
+class TestArrive(unittest.TestCase):  # Checks the arrival of a soldier at a tower
 
     def test_arrive_ok(self):
-        """Al llegar queda presente, con estado tower y su vértice."""
+        """When it arrives it becomes present, with status tower and its vertex."""
         game = combat_game({"tank": 1}, {"infantry": 1})
         put_in_tower(game, "infantry_1")
         soldier = game.soldiers["infantry_1"]
@@ -69,35 +69,35 @@ class TestArrive(unittest.TestCase):  # Comprueba la llegada de un soldado a una
         self.assertEqual(game.towers["T1"].soldiers, ["infantry_1"])
 
     def test_arrive_errors(self):
-        """Torre o soldado inexistentes, o sin reserva: error y nada cambia."""
+        """Tower or soldier that do not exist, or no reserved place: error and nothing changes."""
         game = combat_game({"tank": 1}, {"infantry": 1})
         with self.assertRaises(NotFoundError):
             game._arrive_at_tower("infantry_1", "B")
         with self.assertRaises(NotFoundError):
             game._arrive_at_tower("ghost", "T1")
         with self.assertRaises(InvalidOperationError):
-            game._arrive_at_tower("infantry_1", "T1")  # sin reserva
+            game._arrive_at_tower("infantry_1", "T1")  # no reserved place
         self.assertEqual(game.soldiers["infantry_1"].status, "base")
         self.assertNotIn("infantry_1", game.next_attack)
 
 
-class TestCombat(unittest.TestCase):  # Comprueba turnos, blancos, artillero y recompensas
+class TestCombat(unittest.TestCase):  # Checks turns, targets, artillery and rewards
 
     def test_attacks_next_instant_and_frequency(self):
-        """La infantería no ataca el mismo paso en que llega; ataca en el siguiente y luego cada 1 s."""
+        """Infantry does not attack in the same step it arrives; it attacks in the next one and then every 1 s."""
         game = combat_game({"tank": 1}, {"infantry": 1})
         put_in_tower(game, "infantry_1")
         game.start()
         tank = machine(game, "tank_1")
-        game.update(0.1)                   # paso 1: primer ataque
+        game.update(0.1)                   # step 1: first attack
         self.assertEqual(tank.current_hp, 190)
-        game.update(0.9)                   # pasos 2 a 10: espera
+        game.update(0.9)                   # steps 2 to 10: it waits
         self.assertEqual(tank.current_hp, 190)
-        game.update(0.1)                   # paso 11: segundo ataque
+        game.update(0.1)                   # step 11: second attack
         self.assertEqual(tank.current_hp, 180)
 
     def test_arrive_during_battle(self):
-        """Un soldado que llega a los 0,5 s ataca en el paso siguiente (0,6 s)."""
+        """A soldier that arrives at 0.5 s attacks in the next step (0.6 s)."""
         game = combat_game({"tank": 1}, {"infantry": 1})
         game.start()
         game.update(0.5)
@@ -107,26 +107,26 @@ class TestCombat(unittest.TestCase):  # Comprueba turnos, blancos, artillero y r
         self.assertEqual(machine(game, "tank_1").current_hp, 190)
 
     def test_soldier_in_base_does_not_attack(self):
-        """Un soldado que no está en una torre no ataca."""
+        """A soldier that is not in a tower does not attack."""
         game = combat_game({"tank": 1}, {"sniper": 1})
         game.start()
         game.update(5)
         self.assertEqual(machine(game, "tank_1").current_hp, 200)
 
     def test_out_of_range_then_ready(self):
-        """Fuera de alcance no ataca; cuando entra en alcance dispara de inmediato.
-        Para simularlo se cambia beta (la tarea 5 moverá el convoy de verdad)."""
-        game = combat_game({"tank": 1}, {"infantry": 1}, beta=0)  # alcance 5 < 7,07
+        """Out of range it does not attack; when the convoy enters its range it shoots right away.
+                To simulate it, beta is changed (the convoy movement is tested in test_convoy)."""
+        game = combat_game({"tank": 1}, {"infantry": 1}, beta=0)  # range 5 < 7.07
         put_in_tower(game, "infantry_1")
         game.start()
         game.update(2)
         self.assertEqual(machine(game, "tank_1").current_hp, 200)
-        game.parameters["beta"] = 0.5                              # alcance 12,5
+        game.parameters["beta"] = 0.5                              # range 12.5
         game.update(0.1)
         self.assertEqual(machine(game, "tank_1").current_hp, 190)
 
     def test_lowest_hp_target(self):
-        """Infantería ataca a la máquina viva con menos vida (el robot, 50)."""
+        """Infantry attacks the live machine with the least life (the robot, 50)."""
         game = combat_game({"tank": 1, "truck": 1, "robot": 1}, {"infantry": 1})
         put_in_tower(game, "infantry_1")
         game.start()
@@ -135,18 +135,18 @@ class TestCombat(unittest.TestCase):  # Comprueba turnos, blancos, artillero y r
         self.assertEqual(machine(game, "truck_1").current_hp, 100)
 
     def test_tie_by_text_id(self):
-        """Empate de vida: menor id en orden de texto. robot_1 antes que robot_10, y robot_10 antes que robot_2."""
+        """Same life: the smaller id in text order. robot_1 before robot_10, and robot_10 before robot_2."""
         game = combat_game({"robot": 10}, {"sniper": 1})
         put_in_tower(game, "sniper_1")
         game.start()
-        game.update(0.1)                                   # 50 de daño destruye a robot_1
+        game.update(0.1)                                   # 50 of damage destroys robot_1
         self.assertFalse(machine(game, "robot_1").is_alive())
-        game.update(2)                                     # segundo disparo del francotirador
+        game.update(2)                                     # second shot of the sniper
         self.assertFalse(machine(game, "robot_10").is_alive())
         self.assertTrue(machine(game, "robot_2").is_alive())
 
     def test_artillery_hits_all(self):
-        """El artillero daña a todas las vivas: destruye robot y camión y deja al tanque en 100."""
+        """The artillery hurts every live machine: it destroys the robot and the truck and leaves the tank at 100."""
         game = combat_game({"tank": 1, "truck": 1, "robot": 1}, {"artillery": 1})
         put_in_tower(game, "artillery_1")
         game.start()
@@ -157,8 +157,8 @@ class TestCombat(unittest.TestCase):  # Comprueba turnos, blancos, artillero y r
         self.assertEqual(game.get_budget()["available"], 1000 + 100 + 50)
 
     def test_reward_once_and_no_attack_on_dead(self):
-        """Dos infantes en el mismo paso: el primero destruye al robot (10 de vida) y el segundo
-        ataca al tanque, no al robot muerto. La recompensa del robot entra una sola vez."""
+        """Two infantry soldiers in the same step: the first one destroys the robot (10 of life) and the second one
+                attacks the tank, not the dead robot. The reward of the robot comes in only once."""
         game = combat_game({"tank": 1, "robot": 1}, {"infantry": 2})
         machine(game, "robot_1").take_damage(40)
         put_in_tower(game, "infantry_1")
@@ -172,7 +172,7 @@ class TestCombat(unittest.TestCase):  # Comprueba turnos, blancos, artillero y r
         self.assertEqual(game.get_budget()["available"], 1050)
 
     def test_no_error_when_convoy_destroyed(self):
-        """Con todas las máquinas destruidas los soldados dejan de atacar sin errores."""
+        """When all the machines are destroyed, the soldiers stop attacking without errors."""
         game = combat_game({"robot": 1}, {"artillery": 1, "sniper": 1})
         put_in_tower(game, "artillery_1")
         put_in_tower(game, "sniper_1")
@@ -182,7 +182,7 @@ class TestCombat(unittest.TestCase):  # Comprueba turnos, blancos, artillero y r
         self.assertEqual(game.get_budget()["available"], 1050)
 
     def test_reset_clears_turns(self):
-        """reset_fab_state borra los turnos de ataque."""
+        """reset_fab_state clears the attack turns."""
         game = combat_game({"tank": 1}, {"infantry": 1})
         put_in_tower(game, "infantry_1")
         game.reset_fab_state()

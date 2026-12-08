@@ -1,50 +1,64 @@
-# MST con Prim desde un vértice: el árbol sale solo de la componente de ese vértice
+# PRIM: minimum spanning tree (MST) from one vertex. The tree only has the component of that vertex
+# (the vertices we can reach on foot from it).
+
+# WHAT IT IS FOR:
+# Before the battle, the tower proposal needs to know how the soldiers can walk from the base to each
+# candidate. Prim builds the cheapest tree of paths (on foot) that joins the base with every vertex it can
+# reach. Then path.py, over this tree, gives D_T(B, p): how long it takes to walk from the base B to p.
 
 def mst_weight(edge):
-    """Recibe un camino de GE y devuelve cuánto se tarda a pie.
-    Si el camino es solo de moto, devuelve None porque no tiene tiempo a pie.
-    Por qué existe: Prim no sabe qué es el "peso" de un camino. Se lo dice esta función, igual que convoy_weight le dice a Dijkstra cuánto cuesta un corredor.
-"""
-    return edge.walk_time  # None si la arista es solo de moto
+    """Receives a path of GE and returns how long it takes to cross it on foot (walk_time).
+    If the path is only for motorcycles, it returns None because it has no time on foot.
+    Why it exists: Prim does not know what the "weight" of a path is. This function tells it, the same way
+    Simulation.convoy_weight tells Dijkstra how much a corridor costs."""
+    return edge.walk_time  # None if the edge is only for motorcycles
 
 
 def prim(graph, start, weight):
-    """Devuelve la etiqueta: {id: (previo, id_arista, peso_de_esa_arista)}. El inicio queda (None, None, 0).
-    Las claves son la componente de start; los id_arista que no son None son las aristas del árbol."""
+    """Runs Prim from start and returns the label: {id: (previous, edge_id, weight_of_that_edge)}.
+    The start stays as (None, None, 0).
+    The keys of the label are the component of start (what we can reach); the edge_id values that are
+    not None are the edges of the tree.
+    Edges whose weight is None (only motorcycle) do not go into the tree."""
 
     label = {}
-    pending = [(0, None, start)]  # (peso_arista, id_arista, id_vecino): con pesos iguales gana el id de arista menor (peso, id_del_camino, a_qué_vértice_lleva)
-    settled = set()
+    pending = [(0, None, start)]  # (edge_weight, edge_id, neighbor_id) = (weight, id of the path, which vertex it leads to). With equal weights, the smaller edge id wins
+    settled = set() # vertices that are already in the tree
 
-    while pending: #Repite mientras queden caminos por revisar. Cuando la lista se vacía, ya no hay nada más que agregar al árbol.
-        pending = sorted(pending) #ordena menor a mayor
-        edge_weight, edge_id, current = pending.pop(0) #Saca el primero de la lista, que es el más barato, y lo separa en sus tres partes.
+    while pending: # repeats while there are paths to check. When the list is empty, there is nothing else to add to the tree
+        pending = sorted(pending) # sorts from the smallest to the biggest
+        edge_weight, edge_id, current = pending.pop(0) # takes the first one of the list, the cheapest, and splits it in its three parts
 
-        if current in settled: #salta los vértices que ya están en el árbol
+        if current in settled: # skips the vertices that are already in the tree
             continue
         else:
             settled.add(current)
 
-        # La etiqueta se llena al sacar de pending, no al descubrir: así el desempate lo decide sorted
-        if edge_id is None: #Si no tiene camino de llegada, es la base: en la etiqueta queda sin previo, sin camino y con peso 0.
+        # The label is filled when the vertex leaves pending, not when it is found: like this sorted decides the ties
+        if edge_id is None: # if it has no arrival path, it is the base: in the label it has no previous, no path and weight 0
             label[current] = (None, None, 0)
 
-        else: #Si sí llegó por un camino, busca ese camino con get_edge y le pregunta por el otro extremo (other_end). Ese extremo es el vértice de donde se viene.
-            #Guarda en la etiqueta: de dónde vino, por qué camino y cuánto pesa ese camino.
+        else: # if it arrived by a path, it looks for that path with get_edge and asks for the other end (other_end). That end is the vertex we come from
+            # It saves in the label: where it comes from, by which path, and how much that path weighs
 
             previous = graph.get_edge(edge_id).other_end(current)
             label[current] = (previous, edge_id, edge_weight)
 
-        connections = graph.neighbors(current) #Pide los vecinos del vértice nuevo.
+        connections = graph.neighbors(current) # asks for the neighbors of the new vertex
 
-        for neighbor_id, edge in connections: #Por cada vecino, pregunta cuánto pesa el camino hasta él, usando la función de peso
+        for neighbor_id, edge in connections: # for each neighbor, asks how much the path to it weighs, using the weight function
             new_weight = weight(edge)
 
-            if new_weight is None or neighbor_id in settled: #salta si peso none osea que el camino es solo de moto o si ya estaba en el arbol
+            if new_weight is None or neighbor_id in settled: # skips it if the weight is None (the path is only for motorcycles) or if it was already in the tree
                 continue
 
             pending.append((new_weight, edge.id, neighbor_id))
 
     return label
 
-#Prim empieza en la base y en cada vuelta agrega al árbol el camino a pie más barato que lleva a un vértice nuevo, hasta que no queda ninguno al que se pueda llega
+# Prim starts at the base and in each round it adds to the tree the cheapest path on foot that leads to a
+# new vertex, until there is none left that can be reached.
+
+# DIFFERENCE WITH DIJKSTRA: Dijkstra keeps the TOTAL cost from the start; Prim only keeps the weight of the
+# LAST edge. That is why Prim joins everything as cheap as possible, but it does not give the shortest way
+# from the base to each vertex.

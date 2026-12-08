@@ -1,4 +1,4 @@
-# Pruebas del grafo dinámico: editar GE y GM antes de iniciar (Parte 13)
+# Tests of the dynamic graph: editing GE and GM before the start (Part 13)
 
 import unittest
 
@@ -10,9 +10,10 @@ from backend.simulation.simulation import Simulation
 from tests.test_towers import scenario_data
 
 
-class TestGraphRemove(unittest.TestCase):  # remove_edge / remove_vertex de las clases de grafo
+class TestGraphRemove(unittest.TestCase):  # remove_edge / remove_vertex of the graph classes
 
     def test_remove_vertex_removes_its_edges(self):
+        """Removing a vertex also removes all its edges, from the graph and from the neighbors."""
         maze = MazeGraph()
         maze.add_vertex(Vertex("IN", 0, 0, "entrance"))
         maze.add_vertex(Vertex("A", 5, 0))
@@ -29,14 +30,16 @@ class TestGraphRemove(unittest.TestCase):  # remove_edge / remove_vertex de las 
         self.assertEqual(maze.vertices["OUT"].connections, [])
 
 
-class TestDynamicSimulation(unittest.TestCase):  # Ediciones desde Simulation antes de iniciar
+class TestDynamicSimulation(unittest.TestCase):  # Edits from Simulation before the start
 
     def setUp(self):
+        """Every test starts with the scenario of test_towers loaded (2 candidates, a straight maze)."""
         self.game = Simulation()
-        self.game.load_scenario(scenario_data(2))  # GE: B, T1, T2; GM: IN - M - N - OUT
+        self.game.load_scenario(scenario_data(2))  # GE: B, T1, T2; GM: IN - M - N - OUT (same scenario as test_towers)
         self.game.plan_defense()
 
     def test_remove_base_raises_and_nothing_changes(self):
+        """The base can not be removed: InvalidOperationError and the graph stays the same."""
         with self.assertRaises(InvalidOperationError) as error:
             self.game.remove_elevated_vertex("B")
 
@@ -46,6 +49,7 @@ class TestDynamicSimulation(unittest.TestCase):  # Ediciones desde Simulation an
         self.assertFalse(self.game.proposal_outdated)
 
     def test_replace_entrance_route_uses_new_one(self):
+        """If the entrance is replaced, at the start the route is calculated again from the new entrance."""
         self.game.remove_maze_vertex("IN")
         self.game.add_maze_vertex({"id": "IN2", "x": 0, "y": 20, "vertex_type": "entrance"})
         self.game.add_maze_edge({"id": "c0", "a": "IN2", "b": "M", "length": 3, "speed": 1})
@@ -58,6 +62,7 @@ class TestDynamicSimulation(unittest.TestCase):  # Ediciones desde Simulation an
         self.assertFalse(self.game.route_outdated)
 
     def test_remove_exit_then_prepare_start_raises(self):
+        """Without an exit the graph can be edited, but the game can not start."""
         self.game.remove_maze_vertex("OUT")
 
         with self.assertRaises(InvalidOperationError) as error:
@@ -66,6 +71,7 @@ class TestDynamicSimulation(unittest.TestCase):  # Ediciones desde Simulation an
         self.assertEqual(error.exception.args, ("exit",))
 
     def test_pending_order_reported_then_cancelled(self):
+        """preview_edit reports the soldier with a pending order, and the edit cancels that order."""
         soldier = self.game.soldiers["infantry_1"]
         self.game.towers["T2"].reserve("infantry_1")
 
@@ -80,6 +86,7 @@ class TestDynamicSimulation(unittest.TestCase):  # Ediciones desde Simulation an
         self.assertEqual(soldier.location_id, "B")
 
     def test_remove_vertex_with_tower_soldier_back_to_base(self):
+        """Removing a vertex with a tower removes the tower and sends its soldiers to the base."""
         soldier = self.game.soldiers["infantry_1"]
         self.game.towers["T2"].reserve("infantry_1")
         self.game.towers["T2"].arrive("infantry_1")
@@ -97,6 +104,7 @@ class TestDynamicSimulation(unittest.TestCase):  # Ediciones desde Simulation an
         self.assertEqual(soldier.location_id, "B")
 
     def test_edit_after_start_raises_and_nothing_changes(self):
+        """After the start the graph can not be edited: error and nothing changes."""
         self.game.started = True
 
         with self.assertRaises(InvalidOperationError) as error:
@@ -107,8 +115,9 @@ class TestDynamicSimulation(unittest.TestCase):  # Ediciones desde Simulation an
         self.assertFalse(self.game.proposal_outdated)
 
     def test_any_edit_marks_proposal_outdated(self):
+        """Each of the 8 edit methods marks the proposal (and the route) as old."""
         game = self.game
-        edits = [  # (método, dato)
+        edits = [  # (method, data)
             (game.add_elevated_vertex, {"id": "H", "x": 3, "y": 3, "vertex_type": "helipad",
                                         "watch_radius": None, "height": None}),
             (game.add_elevated_edge, {"id": "e3", "a": "B", "b": "H", "walk_time": 2, "moto_time": None,
@@ -127,7 +136,8 @@ class TestDynamicSimulation(unittest.TestCase):  # Ediciones desde Simulation an
             self.assertTrue(game.proposal_outdated)
             self.assertTrue(game.route_outdated)
 
-    def test_pending_trip_from_tower_goes_back(self):  # D104: traslado pendiente + edición
+    def test_pending_trip_from_tower_goes_back(self):  # D104: pending trip + edit
+        """A trip from a tower is cancelled by an edit: the soldier goes back into its tower."""
         game = self.game
         soldier = game.soldiers["infantry_1"]
         game.towers["T1"].reserve("infantry_1")
@@ -148,9 +158,10 @@ class TestDynamicSimulation(unittest.TestCase):  # Ediciones desde Simulation an
         self.assertIn("infantry_1", game.next_attack)
 
 
-class TestDynamicFlights(unittest.TestCase):  # D104: vuelo pendiente + edición
+class TestDynamicFlights(unittest.TestCase):  # D104: pending flight + edit
 
     def test_pending_flight_is_undone(self):
+        """A flight is cancelled by an edit: money and use come back and the soldiers go back to where they were."""
         data = scenario_data(2)
         data["helicopters"]["count"] = 1
         game = Simulation()
@@ -176,15 +187,16 @@ class TestDynamicFlights(unittest.TestCase):  # D104: vuelo pendiente + edición
         self.assertEqual(game.towers["T2"].reserved, [])
 
 
-class TestPart15(unittest.TestCase):  # Parte 15: helipuerto quitado e ids como texto
+class TestPart15(unittest.TestCase):  # Part 15: removed helipad and ids as text
 
     def test_remove_helipad_soldier_back_to_base(self):
+        """Removing a helipad sends the soldiers waiting there to the base, and preview_edit warns about them."""
         game = Simulation()
         game.load_scenario(scenario_data(2))
         game.add_elevated_vertex({"id": "H", "x": 0, "y": 10, "vertex_type": "helipad",
                                   "watch_radius": None, "height": None})
         soldier = game.soldiers["infantry_1"]
-        soldier.status = "helipad"  # como si un vuelo lo hubiera dejado ahí
+        soldier.status = "helipad"  # as if a flight had left it there
         soldier.location_id = "H"
 
         preview = game.preview_edit("H")
@@ -196,6 +208,7 @@ class TestPart15(unittest.TestCase):  # Parte 15: helipuerto quitado e ids como 
         self.assertEqual(soldier.location_id, "B")
 
     def test_load_with_integer_id_raises_and_nothing_changes(self):
+        """A scenario with an integer id is rejected and the previous scenario stays the same."""
         game = Simulation()
         game.load_scenario(scenario_data(2))
         elevated_graph = game.elevated_graph
@@ -210,6 +223,7 @@ class TestPart15(unittest.TestCase):  # Parte 15: helipuerto quitado e ids como 
         self.assertIn("B", game.elevated_graph.vertices)
 
     def test_add_edge_with_integer_end_raises(self):
+        """An edge whose end is an integer is rejected (ids must be text)."""
         game = Simulation()
         game.load_scenario(scenario_data(2))
 

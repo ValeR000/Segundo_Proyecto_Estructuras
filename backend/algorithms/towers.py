@@ -1,22 +1,22 @@
-# Selección de torres: en cada vuelta elige el candidato con mayor S(p) = C(p) / (1 + D_T(B,p) / d0)
+# TOWER SELECTION: in each round it chooses the candidate with the biggest S(p) = C(p) / (1 + D_T(B,p) / d0)
 
-#QUE HACE ESTE ARCHIVO:
-#Decide en qué candidatos de GE se ponen las torres, antes de iniciar la simulación.
-#Una torre en p "vigila" un corredor de GM si el punto medio del corredor está dentro de su radio de vigilancia (watch_radius).
-#La idea es poner pocas torres que vigilen la mayor parte del laberinto y que no queden muy lejos de la base.
+# WHAT THIS FILE DOES:
+# It decides on which candidates of GE the towers go, before the simulation starts.
+# A tower in p "watches" a corridor of GM if the middle point of the corridor is inside its watch radius (watch_radius).
+# The idea is to put few towers that watch most of the maze and that are not too far from the base.
 
-#LAS FORMULAS (sección 6 del enunciado):
-# C(p) = cobertura: suma del largo (length) de los corredores que p vigila y que TODAVIA nadie cubre.
-# D_T(B,p) = cuánto se tarda a pie desde la base B hasta p por el árbol de Prim (lo da path).
-# S(p) = C(p) / (1 + D_T(B,p) / d0) = puntaje: mucha cobertura sube el puntaje, estar lejos de la base lo baja.
-#        d0 dice qué tanto castiga la distancia: con d0 grande la distancia casi no importa.
+# THE FORMULAS (section 6 of the statement):
+# C(p) = coverage: sum of the length of the corridors that p watches and that NOBODY covers yet.
+# D_T(B,p) = how long it takes to walk from the base B to p through the Prim tree (path gives it).
+# S(p) = C(p) / (1 + D_T(B,p) / d0) = score: a lot of coverage makes the score go up, being far from the base makes it go down.
+#        d0 says how much the distance punishes: with a big d0 the distance almost does not matter.
 
-#COMO ELIGE (algoritmo voraz):
-#En cada vuelta calcula S(p) de todos los candidatos que faltan y se queda con el mayor.
-#Marca como cubiertos los corredores de ese candidato y repite.
-#Como C(p) solo cuenta lo que aún no está cubierto, un candidato que vigila lo mismo que una torre ya elegida
-#queda con C(p) = 0 y no se vuelve a elegir.
-#Para cuando llega a max_towers o cuando ningún candidato aporta cobertura nueva.
+# HOW IT CHOOSES (greedy algorithm):
+# In each round it calculates S(p) of all the candidates that are left and keeps the biggest one.
+# It marks the corridors of that candidate as covered and repeats.
+# Since C(p) only counts what is not covered yet, a candidate that watches the same as a tower already chosen
+# gets C(p) = 0 and is not chosen again.
+# It stops when it gets to max_towers or when no candidate adds new coverage.
 
 import math
 
@@ -25,92 +25,95 @@ from backend.algorithms.prim import mst_weight
 
 
 def watched_edges(vertex, maze_graph):
-    """Ids de los corredores de GM cuyo punto medio está a distancia horizontal <= watch_radius del vértice."""
-    result = [] #aqui van los ids de los corredores que vigila este candidato
+    """Returns the ids of the corridors of GM whose middle point is at a distance <= watch_radius from the vertex
+    (distance in 2D, only x and y). These are the corridors a tower on that vertex would watch."""
+    result = [] # here go the ids of the corridors that this candidate watches
 
-    for edge in maze_graph.edges.values(): #revisa todos los corredores del laberinto uno x uno
-        a = maze_graph.get_vertex(edge.a) #saca los dos extremos del corredor (con clase graph)
+    for edge in maze_graph.edges.values(): # checks all the corridors of the maze, one by one
+        a = maze_graph.get_vertex(edge.a) # takes the two ends of the corridor (with the Graph class)
         b = maze_graph.get_vertex(edge.b)
-        middle_x = (a.x + b.x) / 2 #el punto medio es el promedio de las coordenadas de los extremos
+        middle_x = (a.x + b.x) / 2 # the middle point is the average of the coordinates of the ends
         middle_y = (a.y + b.y) / 2
-        distance = math.hypot(vertex.x - middle_x, vertex.y - middle_y) #distancia en linea recta (pitagoras) del candidato al punto medio. Solo x y y, sin la altura (D42)
+        distance = math.hypot(vertex.x - middle_x, vertex.y - middle_y) # straight-line distance (Pythagoras) from the candidate to the middle point. Only x and y, without the height (D42)
 
-        if distance <= vertex.watch_radius: #si el punto medio cae dentro del radio, el corredor queda vigilado
+        if distance <= vertex.watch_radius: # if the middle point is inside the radius, the corridor is watched
             result.append(edge.id)
 
     return result
 
-#NOTA: los corredores de GM nunca se destruyen, por eso aqui se revisan todos sin mirar enabled.
+# NOTE: the corridors of GM are never destroyed, so here all of them are checked without looking at enabled.
 
 
 def select_towers(elevated_graph, maze_graph, prim_label, max_towers, d0):
-    """Devuelve {"towers": ids en orden de elección, "covered_edges": ids de corredores cubiertos,
-    "total_coverage": suma de length de esos corredores}."""
+    """Chooses the towers with the greedy algorithm explained at the top of the file.
+    prim_label is the label of Prim from the base; max_towers and d0 come from the scenario parameters.
+    Returns {"towers": ids in the order they were chosen, "covered_edges": ids of the covered corridors,
+    "total_coverage": sum of the length of those corridors}."""
 
-    # Solo cuentan los candidatos de la componente de la base (los que quedaron en la etiqueta de Prim)
-    #si un candidato no esta en la etiqueta es porque no se llega a pie desde la base, entonces no puede tener torre
+    # Only the candidates of the component of the base count (the ones that are in the Prim label).
+    # If a candidate is not in the label it is because it can not be reached on foot from the base, so it can not have a tower
     candidates = []
-    for vertex in elevated_graph.get_candidates(): #get_candidates da los vertices con vertex_type "tower_candidate"
+    for vertex in elevated_graph.get_candidates(): # get_candidates gives the vertices with vertex_type "tower_candidate"
         if vertex.id in prim_label:
             candidates.append(vertex)
 
-    #Lo que no cambia entre vueltas se calcula una sola vez antes del ciclo:
-    watched = {}   # id candidato -> ids de corredores que vigila
-    distance = {}  # id candidato -> D_T(B,p)
+    # What does not change between rounds is calculated only once, before the loop:
+    watched = {}   # candidate id -> ids of the corridors it watches
+    distance = {}  # candidate id -> D_T(B,p)
     for vertex in candidates:
-        watched[vertex.id] = watched_edges(vertex, maze_graph) #que corredores vigila
-        distance[vertex.id] = path(elevated_graph, prim_label, vertex.id, mst_weight)[2] #path devuelve (vertices, edges, cost); el [2] es el costo, osea D_T(B,p)
+        watched[vertex.id] = watched_edges(vertex, maze_graph) # which corridors it watches
+        distance[vertex.id] = path(elevated_graph, prim_label, vertex.id, mst_weight)[2] # path returns (vertices, edges, cost); [2] is the cost, so D_T(B,p)
 
-    towers = [] #ids de las torres elegidas, en el orden en que se eligieron
-    covered_edges = [] #ids de los corredores que ya vigila alguna torre elegida
-    total_coverage = 0 #suma del largo de esos corredores
+    towers = [] # ids of the chosen towers, in the order they were chosen
+    covered_edges = [] # ids of the corridors that some chosen tower already watches
+    total_coverage = 0 # sum of the length of those corridors
 
-    while len(towers) < max_towers: #cada vuelta elige maximo una torre; para si ya hay max_towers
-        best_id = None #el mejor candidato de esta vuelta (None = todavia ninguno)
-        best_score = 0 #su S(p)
-        best_distance = 0 #su D_T, para los empates
+    while len(towers) < max_towers: # each round chooses one tower at most; it stops if there are already max_towers
+        best_id = None # the best candidate of this round (None = none yet)
+        best_score = 0 # its S(p)
+        best_distance = 0 # its D_T, for the ties
 
-        for vertex in candidates: #revisa a todos los candidatos que faltan
-            if vertex.id in towers: #si ya es torre lo pasa
+        for vertex in candidates: # checks all the candidates that are left
+            if vertex.id in towers: # if it is already a tower, skip it
                 continue
 
-            coverage = 0  # C(p): solo los corredores que aún no están cubiertos
+            coverage = 0  # C(p): only the corridors that are not covered yet
             for edge_id in watched[vertex.id]:
-                if edge_id not in covered_edges: #lo que ya cubre otra torre no suma
+                if edge_id not in covered_edges: # what another tower already covers does not add
                     coverage = coverage + maze_graph.get_edge(edge_id).length
 
-            if coverage <= 0: #no aporta nada nuevo, no sirve ponerle torre
+            if coverage <= 0: # it does not add anything new, a tower there is useless
                 continue
 
-            score = coverage / (1 + distance[vertex.id] / d0) #S(p)
+            score = coverage / (1 + distance[vertex.id] / d0) # S(p)
 
-            # Empates: menor D_T y luego id menor
-            #better dice si este candidato le gana al mejor que se lleva hasta ahora
+            # Ties: smaller D_T and then smaller id
+            # better says if this candidate beats the best one we have so far
             better = False
-            if best_id is None or score > best_score: #es el primero que sirve o tiene mayor puntaje
+            if best_id is None or score > best_score: # it is the first useful one, or it has a bigger score
                 better = True
-            elif score == best_score: #mismo puntaje: gana el que este mas cerca de la base
+            elif score == best_score: # same score: the one closer to the base wins
                 if distance[vertex.id] < best_distance:
                     better = True
-                elif distance[vertex.id] == best_distance and vertex.id < best_id: #misma distancia tambien: gana el id menor (orden alfabetico)
+                elif distance[vertex.id] == best_distance and vertex.id < best_id: # same distance too: the smaller id wins (alphabetical order)
                     better = True
 
-            if better: #si gano, pasa a ser el mejor de esta vuelta
+            if better: # if it won, it becomes the best one of this round
                 best_id = vertex.id
                 best_score = score
                 best_distance = distance[vertex.id]
 
-        if best_id is None:  # ningún candidato aporta cobertura nueva
-            break #no tiene sentido seguir aunque no se haya llegado a max_towers
+        if best_id is None:  # no candidate adds new coverage
+            break # it makes no sense to go on, even if max_towers was not reached
 
-        towers.append(best_id) #el mejor de la vuelta queda como torre
-        for edge_id in watched[best_id]: #y sus corredores quedan cubiertos
-            if edge_id not in covered_edges: #si ya estaba cubierto no se repite ni se suma dos veces
+        towers.append(best_id) # the best one of the round becomes a tower
+        for edge_id in watched[best_id]: # and its corridors become covered
+            if edge_id not in covered_edges: # if it was already covered, it is not repeated or added twice
                 covered_edges.append(edge_id)
                 total_coverage = total_coverage + maze_graph.get_edge(edge_id).length
 
     return {"towers": towers, "covered_edges": covered_edges, "total_coverage": total_coverage}
 
-#EJEMPLO: con d0 = 10, TA vigila 20 de laberinto y esta a 10 de la base: S = 20 / (1 + 10/10) = 10.
-# TB vigila 15 y esta a 5: S = 15 / (1 + 5/10) = 10. Empatan en puntaje, entonces gana TB porque esta mas cerca.
-#Si despues de elegir TB todos los demas solo vigilan corredores que TB ya cubre, todos quedan con C = 0 y el ciclo para.
+# EXAMPLE: with d0 = 10, TA watches 20 of maze and is at 10 from the base: S = 20 / (1 + 10/10) = 10.
+# TB watches 15 and is at 5: S = 15 / (1 + 5/10) = 10. They tie in score, so TB wins because it is closer.
+# If after choosing TB all the others only watch corridors that TB already covers, all of them get C = 0 and the loop stops.

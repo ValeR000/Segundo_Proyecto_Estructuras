@@ -1,39 +1,54 @@
-# el peso de cada arista lo da la función weight(edge)
+# DIJKSTRA: cheapest way from one vertex to all the others.
+# The weight (cost) of each edge is given by the function weight(edge).
 
-#recibe el laberinto, el punto de partida y la función de peso.
-# Devuelve una "etiqueta" que dice, para cada intersección a la que se puede llegar, de dónde se viene, por qué corredor y cuánto cuesta llegar.
+# It receives the graph (the maze, GM), the starting point and the weight function.
+# It returns a "label" that says, for every intersection we can reach: where we come from,
+# by which corridor we arrived, and how much it costs to get there.
 
-#Todos los pesos son positivos, así que cualquier camino solo puede volverse más caro al alargarse. 
-# Cuando un vértice sale de pending como el más barato de todos, ningún otro camino que pase por vértices aún pendientes puede llegar a él más barato. Por eso queda definitivo y ya no se toca.
+# All the weights are positive, so a path can only get more expensive when it gets longer.
+# When a vertex leaves pending as the cheapest of all, no other path that goes through vertices that
+# are still pending can reach it cheaper. That is why it becomes final and it is not touched again.
+
+# WHERE IT IS USED:
+# - Initial route of the convoy (entrance -> exit), when the scenario is loaded and at the start.
+# - Reactive navigation (navigation.py): a Dijkstra FROM THE EXIT in every intersection.
+# - Ground trips of the soldiers in GE (on foot or by motorcycle, part of Fab).
 
 def dijkstra(graph, start, weight):
-    """Devuelve la etiqueta: {id: (previo, id_arista, costo)}. El inicio queda (None, None, 0).
-    Un vértice que no está en la etiqueta no se puede alcanzar desde start."""
+    """Runs Dijkstra from start and returns the label: {id: (previous, edge_id, cost)}.
+    The start stays as (None, None, 0).
+    A vertex that is not in the label can not be reached from start.
+    graph can be GE or GM; weight(edge) says how much one edge costs (for example the time of the convoy)."""
 
-    label = {start: (None, None, 0)} # de qué vértice vengo (el previo), por qué corredor llegué, cuánto me costó llegar en total desde el inicio.
-    pending = [(0, start)]  # solo (costo, id): si los costos empatan, desempata por id.  lista de vértices por revisar, cada uno con el costo con el que se encontró: (costo, id)
-    settled = set() #es el conjunto de vértices que ya se revisaron. El costo de un vértice que está aquí ya no puede mejorar.
+    label = {start: (None, None, 0)} # for each vertex: where I come from (previous), by which corridor I arrived, and how much it cost in total from the start
+    pending = [(0, start)]  # list of vertices to check, each one with the cost it was found with: (cost, id). If two costs tie, sorted breaks the tie by id
+    settled = set() # set of vertices already checked. The cost of a vertex in here can not get better anymore
 
-    while pending:
-        pending = sorted(pending) #ordena pending de menor a mayor costo 
-        current_cost, current = pending.pop(0) #saca el primero con el pop por que es el mas barato de todos, ese es el nuevo current
+    while pending: # repeats while there are vertices to check
+        pending = sorted(pending) # sorts pending from the smallest cost to the biggest
+        current_cost, current = pending.pop(0) # takes the first one with pop because it is the cheapest of all; that is the new current
 
-        if current in settled: #si ya estaba en settled lo pasa
+        if current in settled: # if it was already in settled, skip it (it can appear twice in pending with different costs)
             continue
         else:
-            settled.add(current) #si no lo anade a settled
+            settled.add(current) # if not, add it to settled: its cost is final now
 
-        connections = graph.neighbors(current) #mira sus vecinos (con clase graph)
+        connections = graph.neighbors(current) # looks at its neighbors (with the Graph class; disabled edges do not appear)
 
-        for neighbor_id, edge in connections: #por cada vecino calcula su nuevo costo
+        for neighbor_id, edge in connections: # for each neighbor, it calculates the new cost of going there through current
             new_cost = current_cost + weight(edge)
 
-            if neighbor_id not in label or new_cost < label[neighbor_id][2]: #actualiza la etiqueta si el vecino nunca se havia revisado o si el costo es menor lo gyarda y mete el neighbor a pending
-                label[neighbor_id] = (current, edge.id, new_cost) #lo guarda
-                pending.append((new_cost, neighbor_id)) #lo mete a pending
+            if neighbor_id not in label or new_cost < label[neighbor_id][2]: # the neighbor was never seen, or this way is cheaper: update the label
+                label[neighbor_id] = (current, edge.id, new_cost) # saves: I come from current, by this edge, with this cost
+                pending.append((new_cost, neighbor_id)) # and puts the neighbor in pending to check it later
 
     return label
-#NOTA: Dijkstra no devuelve el camino, solo la etiqueta. path lo reconstruye de atrás hacia adelante:
+# NOTE: Dijkstra does not return the path, only the label. path.py builds the path from the end back to the start.
 
-#SI NO HAY CAMINO: Si ningún corredor llega a la salida, la salida nunca entra a label.
-#  Por eso "la salida no está en la etiqueta" significa "no hay camino", y no hace falta un BFS aparte.
+# IF THERE IS NO PATH: if no corridor reaches the exit, the exit never goes into the label.
+# So "the exit is not in the label" means "there is no path", and we do not need a separate BFS.
+
+# SMALL EXAMPLE: IN -c1(2)- A -c2(2)- OUT and IN -c3(3)- B -c4(3)- OUT.
+# pending = [(0, IN)] -> takes IN: A costs 2, B costs 3.
+# takes A (2): OUT costs 2 + 2 = 4. takes B (3): OUT through B would cost 6, it is not cheaper, so it is not changed.
+# takes OUT (4). Final label: OUT = (A, c2, 4), A = (IN, c1, 2), B = (IN, c3, 3), IN = (None, None, 0).

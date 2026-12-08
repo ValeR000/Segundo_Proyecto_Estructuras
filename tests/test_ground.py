@@ -1,6 +1,6 @@
-# Pruebas de los traslados terrestres (tarea 7 de Fab). Se ejecutan sin Pygame:
-#   python -m unittest discover tests -v     (desde la raíz del proyecto)
-# Las torres se crean a mano porque la elección de torres todavía no existe (P10).
+# Fab: tests of the ground trips (Fab's task 7). They run without Pygame:
+#   python -m unittest discover tests -v     (from the root of the project)
+# The towers are created by hand, so these tests do not depend on the tower selection.
 
 import unittest
 
@@ -13,9 +13,9 @@ from tests.test_helicopter import put_in_tower_at
 
 
 def ground_game():
-    """GE de prueba (tiempos a pie / en moto):
-    B -e1(4 / 2)- T1 -e2(3 / sin moto)- T2 ;  B -e4(20 / 5)- T2 ;  B -e3(5 / 1)- H (helipuerto).
-    T3 es una torre aislada (sin caminos) y X un vértice de tránsito. 4 infantes en la base."""
+    """Fab. Test GE (times on foot / by motorcycle):
+        B -e1(4 / 2)- T1 -e2(3 / no motorcycle)- T2 ;  B -e4(20 / 5)- T2 ;  B -e3(5 / 1)- H (helipad).
+        T3 is an isolated tower (no paths) and X a transit vertex. 4 infantry soldiers at the base."""
     data = small_scenario()
     candidate = {"vertex_type": "tower_candidate", "watch_radius": 5, "height": 0}
     plain = {"watch_radius": None, "height": None}
@@ -29,6 +29,7 @@ def ground_game():
     ]
 
     def edge(edge_id, a, b, walk, moto):
+        """Builds the dict of a GE edge (not a bridge) for the JSON."""
         return {"id": edge_id, "a": a, "b": b, "walk_time": walk, "moto_time": moto,
                 "is_bridge": False, "max_resistance": None}
 
@@ -47,10 +48,10 @@ def ground_game():
     return game
 
 
-class TestWeights(unittest.TestCase):  # Comprueba las funciones de peso a pie y en moto
+class TestWeights(unittest.TestCase):  # Checks the weight functions on foot and by motorcycle
 
     def test_weights(self):
-        """Devuelven el tiempo del medio, o infinito si la arista no lo permite."""
+        """They return the time of the transport, or infinity if the edge does not allow it."""
         both = Edge("a", "B", "T1", walk_time=4, moto_time=2)
         foot_only = Edge("b", "B", "T1", walk_time=3, moto_time=None)
         self.assertEqual(walk_weight(both), 4)
@@ -58,10 +59,10 @@ class TestWeights(unittest.TestCase):  # Comprueba las funciones de peso a pie y
         self.assertEqual(moto_weight(foot_only), float("inf"))
 
 
-class TestGroundTrips(unittest.TestCase):  # Comprueba rutas, tiempos, llegadas y posiciones
+class TestGroundTrips(unittest.TestCase):  # Checks routes, times, arrivals and positions
 
     def test_on_foot_to_tower(self):
-        """A pie de B a T1 (4 s): sale en tránsito con cupo reservado y llega presente en la torre."""
+        """On foot from B to T1 (4 s): it leaves in transit with a reserved place and arrives present in the tower."""
         game = ground_game()
         trip_id = game.send_on_foot("infantry_1", "T1")
         self.assertEqual(trip_id, "trip_1")
@@ -78,7 +79,7 @@ class TestGroundTrips(unittest.TestCase):  # Comprueba rutas, tiempos, llegadas 
         self.assertEqual(game.trips, {})
 
     def test_foot_takes_shortest_route(self):
-        """A pie de B a T2: B-T1-T2 cuesta 7 y B-T2 cuesta 20. Llega a los 7 s, no antes."""
+        """On foot from B to T2: B-T1-T2 costs 7 and B-T2 costs 20. It arrives at 7 s, not before."""
         game = ground_game()
         game.send_on_foot("infantry_1", "T2")
         self.assertEqual(game.trips["trip_1"]["vertices"], ["B", "T1", "T2"])
@@ -89,7 +90,7 @@ class TestGroundTrips(unittest.TestCase):  # Comprueba rutas, tiempos, llegadas 
         self.assertEqual(game.towers["T2"].soldiers, ["infantry_1"])
 
     def test_moto_avoids_foot_only_path(self):
-        """En moto, e2 no se puede usar: dos soldados van juntos por B-T2 y tardan 5 s."""
+        """By motorcycle, e2 can not be used: two soldiers go together by B-T2 and take 5 s."""
         game = ground_game()
         game.send_by_motorcycle(["infantry_1", "infantry_2"], "T2")
         self.assertEqual(game.trips["trip_1"]["vertices"], ["B", "T2"])
@@ -98,7 +99,7 @@ class TestGroundTrips(unittest.TestCase):  # Comprueba rutas, tiempos, llegadas 
         self.assertEqual(game.towers["T2"].soldiers, ["infantry_1", "infantry_2"])
 
     def test_destroyed_bridge_is_avoided(self):
-        """Con e1 deshabilitada, a pie de B a T1 va por B-T2-T1 (20 + 3 = 23 s)."""
+        """With e1 disabled, on foot from B to T1 it goes by B-T2-T1 (20 + 3 = 23 s)."""
         game = ground_game()
         game.elevated_graph.disable_edge("e1")
         game.send_on_foot("infantry_1", "T1")
@@ -110,7 +111,7 @@ class TestGroundTrips(unittest.TestCase):  # Comprueba rutas, tiempos, llegadas 
         self.assertEqual(game.soldiers["infantry_1"].status, "tower")
 
     def test_tower_to_base(self):
-        """Un soldado sale de T1 y vuelve a la base: libera su cupo y deja de atacar al salir."""
+        """A soldier leaves T1 and goes back to the base: it frees its place and stops attacking when it leaves."""
         game = ground_game()
         put_in_tower_at(game, "infantry_1", "T1")
         game.send_on_foot("infantry_1", "B")
@@ -122,7 +123,7 @@ class TestGroundTrips(unittest.TestCase):  # Comprueba rutas, tiempos, llegadas 
         self.assertEqual((soldier.status, soldier.location_id), ("base", "B"))
 
     def test_helipad_and_back(self):
-        """A pie a un helipuerto (5 s) queda "helipad"; de ahí a T1 por H-B-T1 (5 + 4 = 9 s)."""
+        """On foot to a helipad (5 s) it becomes "helipad"; from there to T1 by H-B-T1 (5 + 4 = 9 s)."""
         game = ground_game()
         game.send_on_foot("infantry_1", "H")
         game.start()
@@ -134,20 +135,20 @@ class TestGroundTrips(unittest.TestCase):  # Comprueba rutas, tiempos, llegadas 
         self.assertEqual(game.towers["T1"].soldiers, ["infantry_1"])
 
     def test_trip_ids_increase(self):
-        """Cada traslado recibe un id nuevo."""
+        """Each trip gets a new id."""
         game = ground_game()
         self.assertEqual(game.send_on_foot("infantry_1", "T1"), "trip_1")
         self.assertEqual(game.send_on_foot("infantry_2", "T1"), "trip_2")
 
     def test_position_standing(self):
-        """Un soldado quieto está en las coordenadas de su vértice; uno inexistente da NotFoundError."""
+        """A soldier that is not moving is at the coordinates of its vertex; one that does not exist raises NotFoundError."""
         game = ground_game()
         self.assertEqual(game.get_soldier_position("infantry_1"), (0, 0))
         with self.assertRaises(NotFoundError):
             game.get_soldier_position("ghost")
 
     def test_reset_clears_trips(self):
-        """reset_fab_state borra los traslados y reinicia el contador."""
+        """reset_fab_state clears the trips and resets the counter."""
         game = ground_game()
         game.send_on_foot("infantry_1", "T1")
         game.reset_fab_state()
@@ -155,10 +156,10 @@ class TestGroundTrips(unittest.TestCase):  # Comprueba rutas, tiempos, llegadas 
         self.assertEqual(game.trip_counter, 0)
 
 
-class TestGroundErrors(unittest.TestCase):  # Comprueba cada error y que nada cambie si falla
+class TestGroundErrors(unittest.TestCase):  # Checks each error and that nothing changes if it fails
 
     def test_errors(self):
-        """Cada caso inválido lanza su error y deja todo igual."""
+        """Each invalid case raises its error and leaves everything the same."""
         game = ground_game()
         put_in_tower_at(game, "infantry_3", "T1")
         cases = [
@@ -168,10 +169,10 @@ class TestGroundErrors(unittest.TestCase):  # Comprueba cada error y que nada ca
             (InvalidDataError, game.send_by_motorcycle, ("infantry_1", "T1")),
             (NotFoundError, game.send_on_foot, ("ghost", "T1")),
             (NotFoundError, game.send_on_foot, ("infantry_1", "ZZ")),
-            (InvalidOperationError, game.send_on_foot, ("infantry_1", "X")),     # tránsito
-            (InvalidOperationError, game.send_on_foot, ("infantry_1", "B")),     # mismo lugar
-            (InvalidOperationError, game.send_by_motorcycle, (["infantry_1", "infantry_3"], "T2")),  # lugares distintos
-            (NotFoundError, game.send_on_foot, ("infantry_1", "T3")),            # torre aislada: sin ruta
+            (InvalidOperationError, game.send_on_foot, ("infantry_1", "X")),     # transit
+            (InvalidOperationError, game.send_on_foot, ("infantry_1", "B")),     # same place
+            (InvalidOperationError, game.send_by_motorcycle, (["infantry_1", "infantry_3"], "T2")),  # different places
+            (NotFoundError, game.send_on_foot, ("infantry_1", "T3")),            # isolated tower: no route
         ]
         for error, method, args in cases:
             with self.assertRaises(error, msg=str(args)):
@@ -181,7 +182,7 @@ class TestGroundErrors(unittest.TestCase):  # Comprueba cada error y que nada ca
             self.assertEqual(game.towers["T1"].reserved, [])
 
     def test_no_route_for_moto(self):
-        """Si el único camino no permite moto (costo infinito), no hay ruta."""
+        """If the only path does not allow motorcycles (infinite cost), there is no route."""
         game = ground_game()
         game.elevated_graph.disable_edge("e4")
         game.elevated_graph.disable_edge("e1")
@@ -190,7 +191,7 @@ class TestGroundErrors(unittest.TestCase):  # Comprueba cada error y que nada ca
             game.send_by_motorcycle(["infantry_1"], "T2")
 
     def test_tower_without_space(self):
-        """T1 con 2 presentes: no caben 2 más en moto (error), pero sí 1 a pie."""
+        """T1 with 2 present: 2 more do not fit by motorcycle (error), but 1 on foot does."""
         game = ground_game()
         put_in_tower_at(game, "infantry_3", "T1")
         put_in_tower_at(game, "infantry_4", "T1")
@@ -201,14 +202,14 @@ class TestGroundErrors(unittest.TestCase):  # Comprueba cada error y que nada ca
         self.assertEqual(game.towers["T1"].free_slots(), 0)
 
     def test_soldier_already_traveling(self):
-        """Un soldado en camino no puede salir en otro traslado ni en helicóptero."""
+        """A soldier on the way can not leave in another trip or in a helicopter."""
         game = ground_game()
         game.send_on_foot("infantry_1", "T1")
         with self.assertRaises(InvalidOperationError):
             game.send_on_foot("infantry_1", "T2")
 
     def test_no_scenario_and_game_over(self):
-        """Sin escenario o con la partida terminada no se puede ordenar un traslado."""
+        """Without a scenario, or when the game is over, a trip can not be ordered."""
         with self.assertRaises(InvalidOperationError):
             Simulation().send_on_foot("infantry_1", "T1")
         game = ground_game()

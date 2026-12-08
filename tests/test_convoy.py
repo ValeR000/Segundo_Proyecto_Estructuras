@@ -1,5 +1,5 @@
-# Pruebas del movimiento del convoy (tarea 5 de Fab). Se ejecutan sin Pygame:
-#   python -m unittest discover tests -v     (desde la raíz del proyecto)
+# Fab: tests of the movement of the convoy (Fab's task 5). They run without Pygame:
+#   python -m unittest discover tests -v     (from the root of the project)
 
 import unittest
 
@@ -10,8 +10,8 @@ from tests.test_combat import put_in_tower
 
 
 def two_corridor_game():
-    """Laberinto IN (0,10) -> M (5,10) -> OUT (10,10). Cada corredor: largo 10, velocidad 3 = 3,333... s.
-    Un tanque y ningún soldado en torres."""
+    """Fab. Maze IN (0,10) -> M (5,10) -> OUT (10,10). Each corridor: length 10, speed 3 = 3.333... s.
+        One tank and no soldiers in towers."""
     data = small_scenario()
     data["maze_graph"] = {
         "vertices": [
@@ -30,17 +30,17 @@ def two_corridor_game():
     return game
 
 
-class TestConvoyMovement(unittest.TestCase):  # Comprueba tiempos, posición y llegada del convoy
+class TestConvoyMovement(unittest.TestCase):  # Checks times, position and arrival of the convoy
 
     def test_no_move_before_start(self):
-        """Antes de iniciar el convoy sigue en la entrada."""
+        """Before the start the convoy stays at the entrance."""
         game = two_corridor_game()
         game.update(5)
         self.assertEqual(game.convoy.current_vertex_id, "IN")
         self.assertEqual(game.get_convoy_position(), (0, 10))
 
     def test_first_corridor_time(self):
-        """El primer corredor dura 3,33 s: a los 3,3 s sigue dentro; a los 3,4 s ya está en M."""
+        """The first corridor takes 3.33 s: at 3.3 s it is still inside; at 3.4 s it is already at M."""
         game = two_corridor_game()
         game.start()
         game.update(0.1)
@@ -50,10 +50,10 @@ class TestConvoyMovement(unittest.TestCase):  # Comprueba tiempos, posición y l
         game.update(0.1)
         self.assertEqual(game.convoy.current_vertex_id, "M")
         self.assertEqual(game.convoy.previous_vertex_id, "IN")
-        self.assertEqual(game.convoy_edge_id, "c2")  # eligió el siguiente en la intersección
+        self.assertEqual(game.convoy_edge_id, "c2")  # it chose the next corridor in the intersection
 
     def test_leftover_time_carries(self):
-        """El sobrante pasa al corredor siguiente: llega a la salida a los 6,7 s (no a los 6,8) y pierde."""
+        """The time that is left goes to the next corridor: it gets to the exit at 6.7 s (not at 6.8) and we lose."""
         game = two_corridor_game()
         game.start()
         game.update(6.6)
@@ -64,7 +64,7 @@ class TestConvoyMovement(unittest.TestCase):  # Comprueba tiempos, posición y l
         self.assertEqual(game.get_clock(), 6.7)
 
     def test_position_in_middle(self):
-        """A los 5 s de un corredor de 10 s el convoy está en su punto medio."""
+        """At 5 s of a 10 s corridor the convoy is at its middle point."""
         game = Simulation()
         data = small_scenario()
         data["maze_graph"]["edges"][0]["length"] = 10
@@ -77,11 +77,11 @@ class TestConvoyMovement(unittest.TestCase):  # Comprueba tiempos, posición y l
         self.assertAlmostEqual(y, 10)
 
     def test_no_position_without_scenario(self):
-        """Sin escenario no hay posición."""
+        """Without a scenario there is no position."""
         self.assertIsNone(Simulation().get_convoy_position())
 
     def test_reset_clears_movement(self):
-        """reset_fab_state borra el corredor actual y el avance."""
+        """reset_fab_state clears the current corridor and the progress."""
         game = two_corridor_game()
         game.start()
         game.update(1)
@@ -90,12 +90,12 @@ class TestConvoyMovement(unittest.TestCase):  # Comprueba tiempos, posición y l
         self.assertEqual(game.convoy_progress, 0.0)
 
 
-class TestCombatWhileMoving(unittest.TestCase):  # Comprueba que las torres atacan según la posición real
+class TestCombatWhileMoving(unittest.TestCase):  # Checks that the towers attack by the real position
 
     def test_enters_range_while_moving(self):
-        """Torre en (8,05; 10), altura 0, beta 0: la infantería alcanza 5. El convoy avanza 1 unidad por
-        segundo desde (0, 10), así que entra en alcance pasados los 3,05 s: primer ataque a los 3,1 s.
-        Luego llega a la salida a los 10 s con el tanque vivo: derrota."""
+        """Tower at (8.05, 10), height 0, beta 0: infantry reaches 5. The convoy moves 1 unit per
+                second from (0, 10), so it enters the range after 3.05 s: first attack at 3.1 s.
+                Then it gets to the exit at 10 s with the tank alive: defeat."""
         data = small_scenario()
         data["maze_graph"]["edges"][0]["length"] = 10
         data["elevated_graph"]["vertices"][1]["x"] = 8.05

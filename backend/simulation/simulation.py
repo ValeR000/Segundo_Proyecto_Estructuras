@@ -1,4 +1,8 @@
-# Único punto de entrada del front al backend (S2). Por ahora solo estado y lecturas (S3).
+# SIMULATION: the only door from the front to the backend (S2).
+# The front creates its own game = Simulation() and only talks to this class.
+# The first part of the file is Valery's (scenario, defense proposal, danger, dynamic graph).
+# The second part, marked "Fab", was made by Fab (clock, combat, convoy movement, helicopters,
+# ground trips, bridges and end of the game).
 
 from backend.errors import InvalidDataError, InvalidOperationError, NotFoundError
 from backend.loader.loader import (build_scenario, build_elevated_vertex, build_elevated_edge,
@@ -11,29 +15,31 @@ from backend.algorithms.prim import prim, mst_weight
 from backend.algorithms.towers import select_towers
 from backend.model.tower import Tower
 
-import math  # Fab: para validar dt en update (isfinite)
-from backend.model.stats import SOLDIER_STATS, effective_range  # Fab: costos (tarea 2) y alcance Ref (tarea 3)
-from backend.model.soldier import Soldier      # Fab: crear soldados comprados (tarea 2)
-from backend.model.transport import Foot, Motorcycle  # Fab: capacidad de cada medio terrestre (tarea 7)
+import math  # Fab: to check dt in update (isfinite)
+from backend.model.stats import SOLDIER_STATS, effective_range  # Fab: costs (task 2) and range Ref (task 3)
+from backend.model.soldier import Soldier      # Fab: to create bought soldiers (task 2)
+from backend.model.transport import Foot, Motorcycle  # Fab: capacity of each ground transport (task 7)
 
-# --- Constantes del reloj lógico (Fab, tarea 1) ---
-TIME_STEP = 0.1     # duración de cada paso interno en segundos (F5)
-TIME_LIMIT = 300    # segundos para la victoria por resistencia (PDF, sección 11)
-EPSILON = 1e-9      # margen para errores de redondeo al sumar decimales (F5)
+# --- Fab: constants of the logical clock (Fab, task 1) ---
+TIME_STEP = 0.1     # length of each inner step, in seconds (F5)
+TIME_LIMIT = 300    # seconds the resistance must hold to win (PDF, section 11)
+EPSILON = 1e-9      # small margin for rounding errors when adding decimals (F5)
 
 
-# --- Funciones de peso para los soldados en GE (Fab, tarea 7) ---
+# --- Fab: weight functions for the soldiers in GE (Fab, task 7) ---
 
 def walk_weight(edge):
-    """Peso de una arista de GE para ir a pie: su walk_time. Si la arista no permite ir a pie
-    (walk_time en None) devuelve infinito, así una ruta que la use cuesta infinito (F46)."""
+    """Fab. Weight of a GE edge to go on foot: its walk_time. If the edge can not be walked
+    (walk_time is None) it returns infinity, so a route that uses it costs infinity (F46).
+    It is given to Dijkstra to find the route of a soldier on foot."""
     if edge.walk_time is None:
         return math.inf
     return edge.walk_time
 
 
 def moto_weight(edge):
-    """Peso de una arista de GE para ir en moto: su moto_time. Si no permite moto devuelve infinito (F46)."""
+    """Fab. Weight of a GE edge to go by motorcycle: its moto_time. If the motorcycle can not use it,
+    it returns infinity (F46). It is given to Dijkstra to find the route by motorcycle."""
     if edge.moto_time is None:
         return math.inf
     return edge.moto_time
@@ -41,88 +47,125 @@ def moto_weight(edge):
 
 class Simulation:
     def __init__(self):
+        """Creates an empty game, without scenario. Everything is filled by load_scenario.
+        Front: the front creates one with game = Simulation() and then calls game.load_scenario(data)."""
         self.elevated_graph = None
         self.maze_graph = None
 
-        self.towers = {}       # vertex_id → Tower
-        self.soldiers = {}     # id → Soldier
-        self.helicopters = {}  # id → Helicopter
+        self.towers = {}       # vertex_id -> Tower
+        self.soldiers = {}     # id -> Soldier
+        self.helicopters = {}  # id -> Helicopter
         self.convoy = None
-        self.parameters = None  # dict con los "parameters" del JSON
-        self.convoy_route = None  # (vertices, edges, cost): ruta inicial de menor costo entrada -> salida
-        self.current_convoy_route = None  # ruta planeada en la última intersección; None antes de la primera
-        self.proposal = None  # propuesta de defensa: aristas del árbol, torres y cobertura
-        self.proposal_outdated = False  # True si el grafo se editó después de la propuesta
-        self.route_outdated = False  # True si GM se editó: la ruta del convoy se recalcula al iniciar
+        self.parameters = None  # dict with the "parameters" of the JSON
+        self.convoy_route = None  # (vertices, edges, cost): first cheapest route entrance -> exit
+        self.current_convoy_route = None  # route planned in the last intersection; None before the first one
+        self.proposal = None  # defense proposal: edges of the tree, towers and coverage
+        self.proposal_outdated = False  # True if the graph was edited after the proposal
+        self.route_outdated = False  # True if GM was edited: the route of the convoy is calculated again at the start
 
         self.budget_available = 0
-        self.budget_reserved = 0
+        self.budget_reserved = 0 # money kept for orders that are not finished yet (for example a flight)
 
         self.clock = 0
-        self.rebuild_soldiers = None
+        self.rebuild_soldiers = None # how many soldiers rebuild a bridge (the user chooses it)
         self.started = False
         self.result = None
 
-        self.reset_fab_state()  # Fab: crea los atributos de Fab en su estado inicial (F6)
+        self.reset_fab_state()  # Fab: creates Fab's attributes in their first state (F6)
 
-    # --- Lecturas para el front: no cambian nada ---
+    # --- Reading methods for the front: they do not change anything ---
 
     def get_elevated_vertices(self):
+        """Returns a list with the vertices of GE ([] without scenario).
+        Front: to draw the base, the candidates, the helipads and the other points of GE."""
         if self.elevated_graph is None:
             return []
         return list(self.elevated_graph.vertices.values())
 
     def get_elevated_edges(self):
+        """Returns a list with the edges of GE: paths and bridges ([] without scenario).
+        Front: to draw the paths and the bridges (enabled = False is a destroyed bridge)."""
         if self.elevated_graph is None:
             return []
         return list(self.elevated_graph.edges.values())
 
     def get_maze_vertices(self):
+        """Returns a list with the intersections of GM, entrance and exit included ([] without scenario).
+        Front: to draw the maze."""
         if self.maze_graph is None:
             return []
         return list(self.maze_graph.vertices.values())
 
     def get_maze_edges(self):
+        """Returns a list with the corridors of GM ([] without scenario).
+        Front: to draw the corridors of the maze."""
         if self.maze_graph is None:
             return []
         return list(self.maze_graph.edges.values())
 
     def get_towers(self):
+        """Returns a list with the built towers.
+        Front: to draw the towers and how many soldiers each one has."""
         return list(self.towers.values())
 
     def get_soldiers(self):
+        """Returns a list with all our soldiers.
+        Front: to draw the soldiers and show their status."""
         return list(self.soldiers.values())
 
     def get_helicopters(self):
+        """Returns a list with the helicopters.
+        Front: to draw them and show how many uses they have left."""
         return list(self.helicopters.values())
 
     def get_convoy(self):
+        """Returns the Convoy, or None if there is no scenario.
+        Front: to show the machines and their life."""
         return self.convoy
 
     def get_budget(self):
+        """Returns {"available": money we can spend, "reserved": money kept for orders in progress}.
+        Front: to show the money."""
         return {"available": self.budget_available, "reserved": self.budget_reserved}
 
     def get_clock(self):
+        """Returns the seconds of the logical clock (it starts at 0).
+        Front: to show the time of the battle."""
         return self.clock
 
     def get_result(self):
+        """Returns None while the game goes on; at the end "victory_elimination", "victory_resistance" or "defeat".
+        Front: when it is not None, show the end screen."""
         return self.result
 
     def get_convoy_route(self):
+        """Returns the FIRST route of the convoy (vertices, edges, cost), entrance -> exit, or None.
+        It is calculated when the scenario is loaded (and again at the start if GM was edited).
+        Front: to draw the expected route before the battle."""
         return self.convoy_route
 
-    def get_current_convoy_route(self):  # antes de la primera decisión es la ruta inicial
-        if self.current_convoy_route is None:
+    def get_current_convoy_route(self):
+        """Returns the route the convoy plans to follow NOW, from where it is to the exit.
+        Before the first decision it is the first route (get_convoy_route).
+        Front: this is the route to draw during the battle; it changes in every intersection."""
+        if self.current_convoy_route is None: # the convoy has not decided anything yet
             return self.convoy_route
         return self.current_convoy_route
 
     def get_proposal(self):
+        """Returns the defense proposal (tree edges, towers, covered corridors, total coverage) or None.
+        Front: to draw the tree of Prim and the corridors the towers watch."""
         return self.proposal
 
     def get_time_limit(self):
+        """Returns how many seconds the game lasts (TIME_LIMIT).
+        Front: use this instead of writing 300 in the front."""
         return TIME_LIMIT
 
-    def get_edge_dangers(self):  # {id del corredor de GM: P(e)} con los soldados presentes en torres ahora
+    def get_edge_dangers(self):
+        """Returns {id of the GM corridor: P(e)} with the soldiers that are present in towers right now
+        ({} without scenario). 0 means no tower shoots at that corridor.
+        Front: to paint the corridors that are watched."""
         dangers = {}
         if self.maze_graph is None:
             return dangers
@@ -131,24 +174,33 @@ class Simulation:
                                            self.elevated_graph, self.parameters["beta"])
         return dangers
 
-    # --- Peso del convoy ---
+    # --- Weight of the convoy ---
 
-    def convoy_weight(self, edge):  # w(e) = t(e) + alpha·P(e); a Dijkstra se le pasa self.convoy_weight
+    def convoy_weight(self, edge):
+        """Returns the weight of a corridor for the convoy: w(e) = t(e) + alpha * P(e).
+        t(e) is the time to cross it and P(e) its danger; alpha says how much the danger matters.
+        It is a method because it needs the current state (towers, soldiers, alpha, beta):
+        Dijkstra and the navigation receive self.convoy_weight."""
         danger = edge_danger(edge, self.maze_graph, self.towers, self.soldiers,
                              self.elevated_graph, self.parameters["beta"])
         return edge.travel_time() + self.parameters["alpha"] * danger
 
-    # --- Acciones ---
+    # --- Actions ---
 
     def load_scenario(self, data):
+        """Loads a scenario from the dict of the JSON and replaces everything: graphs, convoy, soldiers,
+        helicopters, parameters, money, clock. It also calculates the first route of the convoy.
+        If something is wrong (bad data or no path entrance -> exit), it raises the error and the current
+        scenario does not change. It can only be used before the game starts.
+        Front: the front opens the file, reads the JSON and gives the dict here."""
         if self.started:
             raise InvalidOperationError("scenario")
 
-        scenario = build_scenario(data)  # si falla, lanza el error y aquí nada cambia (J6)
+        scenario = build_scenario(data)  # if it fails, it raises the error and nothing changes here (J6)
 
-        # convoy_weight lee el estado de la simulación: se pone el escenario nuevo (sin torres) para calcular
-        # la ruta. Si no hay camino entrada -> salida, path lanza NotFoundError(exit_id), se devuelve el
-        # estado anterior y aquí nada cambia
+        # convoy_weight reads the state of the simulation: the new scenario (without towers) is put in place
+        # to calculate the route. If there is no path entrance -> exit, path raises NotFoundError(exit_id),
+        # the old state is put back and nothing changes here
         old_state = (self.elevated_graph, self.maze_graph, self.soldiers, self.towers, self.parameters)
         self.elevated_graph = scenario["elevated_graph"]
         self.maze_graph = scenario["maze_graph"]
@@ -162,9 +214,10 @@ class Simulation:
             self.elevated_graph, self.maze_graph, self.soldiers, self.towers, self.parameters = old_state
             raise
 
+        # From here nothing can fail: the rest of the new scenario is saved
         self.convoy = scenario["convoy"]
         self.helicopters = scenario["helicopters"]
-        for helicopter in self.helicopters.values():
+        for helicopter in self.helicopters.values(): # each helicopter starts at the helipad closest to the base
             helicopter.location_id = self._helicopter_home()
         self.convoy_route = route
         self.current_convoy_route = None
@@ -177,9 +230,12 @@ class Simulation:
         self.clock = 0
         self.started = False
         self.result = None
-        self.reset_fab_state()
+        self.reset_fab_state() # Fab's attributes back to their first state
 
     def set_rebuild_soldiers(self, n):
+        """Saves how many soldiers (n, integer >= 1) are needed to rebuild a destroyed bridge.
+        Only before the game starts.
+        Front: the user writes this number before starting."""
         if self.started:
             raise InvalidOperationError(n)
 
@@ -189,6 +245,10 @@ class Simulation:
         self.rebuild_soldiers = n
 
     def plan_defense(self):
+        """Makes the defense proposal: Prim from the base (tree of paths on foot) and the choice of
+        towers with S(p). It creates the chosen towers and removes the ones that are no longer chosen.
+        Only before the game starts.
+        Front: the "propose defense" button calls this, then reads get_proposal()."""
         if self.started:
             raise InvalidOperationError("defense")
 
@@ -196,11 +256,11 @@ class Simulation:
             raise InvalidOperationError("scenario")
 
         base_id = self.elevated_graph.get_base().id
-        label = prim(self.elevated_graph, base_id, mst_weight)
+        label = prim(self.elevated_graph, base_id, mst_weight) # tree of paths on foot from the base
         selection = select_towers(self.elevated_graph, self.maze_graph, label,
                                   self.parameters["max_towers"], self.parameters["d0"])
 
-        # Torres que desaparecen: se cancelan sus órdenes y sus soldados presentes vuelven a la base
+        # Towers that disappear: their orders are cancelled and their present soldiers go back to the base
         removed = []
         for vertex_id in self.towers:
             if vertex_id not in selection["towers"]:
@@ -210,11 +270,11 @@ class Simulation:
         for vertex_id in removed:
             self._remove_tower(vertex_id)
 
-        for vertex_id in selection["towers"]:
+        for vertex_id in selection["towers"]: # new towers are created; the ones that stay keep their soldiers
             if vertex_id not in self.towers:
                 self.towers[vertex_id] = Tower(vertex_id)
 
-        tree_edges = []
+        tree_edges = [] # the edges of the tree are the edge ids of the label that are not None
         for previous, edge_id, weight in label.values():
             if edge_id is not None:
                 tree_edges.append(edge_id)
@@ -227,7 +287,9 @@ class Simulation:
         }
         self.proposal_outdated = False
 
-    def nearest_helipad(self, x, y):  # id del helipuerto más cercano a (x, y); empate: id menor. None si no hay
+    def nearest_helipad(self, x, y):
+        """Returns the id of the helipad closest to (x, y) in a straight line; if two tie, the smaller id.
+        None if there are no helipads."""
         best = None
         best_key = None
         for vertex in self.elevated_graph.vertices.values():
@@ -235,20 +297,24 @@ class Simulation:
                 continue
             dx = vertex.x - x
             dy = vertex.y - y
-            key = (math.sqrt(dx * dx + dy * dy), vertex.id)
+            key = (math.sqrt(dx * dx + dy * dy), vertex.id) # comparing (distance, id) breaks the ties by id
             if best_key is None or key < best_key:
                 best = vertex.id
                 best_key = key
         return best
 
-    def _helicopter_home(self):  # helipuerto más cercano a la base; sin helipuertos, la base
+    def _helicopter_home(self):
+        """Returns where the helicopters live: the helipad closest to the base; without helipads, the base."""
         base = self.elevated_graph.get_base()
         helipad_id = self.nearest_helipad(base.x, base.y)
         if helipad_id is None:
             return base.id
         return helipad_id
 
-    def prepare_start(self):  # chequeo previo al inicio; lo llama la línea "# VAL:" del start() de Fab
+    def prepare_start(self):
+        """Last check before the battle (start() calls it).
+        If GM was edited, it asks for an entrance and an exit and calculates the route again.
+        If there is no proposal or it is old, it makes it again. Without any tower the game can not start."""
         if self.route_outdated:
             maze_graph = self.maze_graph
             if maze_graph.entrance_id is None:
@@ -258,7 +324,7 @@ class Simulation:
 
             label = dijkstra(maze_graph, maze_graph.entrance_id, self.convoy_weight)
             self.convoy_route = path(maze_graph, label, maze_graph.exit_id, self.convoy_weight)
-            self.convoy.current_vertex_id = maze_graph.entrance_id
+            self.convoy.current_vertex_id = maze_graph.entrance_id # the entrance could have changed
             self.convoy.previous_vertex_id = None
             self.route_outdated = False
 
@@ -268,22 +334,24 @@ class Simulation:
         if len(self.towers) == 0:
             raise InvalidOperationError("towers")
 
-    # --- Grafo dinámico: solo antes de iniciar ---
+    # --- Dynamic graph: only before the game starts ---
 
     def _check_editable(self):
+        """Raises InvalidOperationError if there is no scenario or if the game already started."""
         if self.elevated_graph is None:
             raise InvalidOperationError("scenario")
 
         if self.started:
             raise InvalidOperationError("started")
 
-    def _pending_orders(self):  # ids de los soldados con orden pendiente: reservas, traslados y vuelos
+    def _pending_orders(self):
+        """Returns the ids of the soldiers with an order in progress: reserved places, trips and flights."""
         result = []
         for tower in self.towers.values():
             for soldier_id in tower.reserved:
                 result.append(soldier_id)
 
-        groups = []
+        groups = [] # the soldiers of each trip and of each flight
         for trip in self.trips.values():
             groups.append(trip["soldiers"])
         for flight in self.flights.values():
@@ -291,22 +359,24 @@ class Simulation:
 
         for soldier_ids in groups:
             for soldier_id in soldier_ids:
-                if soldier_id not in result:
+                if soldier_id not in result: # without repeating
                     result.append(soldier_id)
         return result
 
     def _cancel_trips_and_flights(self, tower_ids=None):
-        # D104: deshace lo que hicieron send_on_foot, send_by_motorcycle y send_helicopter.
-        # Solo pasa antes de iniciar: nadie se ha movido. None = todos; si no, los que van a esas torres.
-        returning = []  # (soldier_ids, origen)
+        """Undoes what send_on_foot, send_by_motorcycle and send_helicopter did (D104, D111).
+        It only happens before the start, so nobody has moved yet.
+        tower_ids None = all the orders; if not, only the ones that go to those towers.
+        The money and the use of the helicopter are given back, and each soldier goes back to where it was."""
+        returning = []  # (soldier_ids, origin)
 
         trip_ids = list(self.trips.keys())
-        trip_ids.sort()
+        trip_ids.sort() # always in the same order
         for trip_id in trip_ids:
             trip = self.trips[trip_id]
             if tower_ids is None or trip["destination"] in tower_ids:
                 self._release_seats(trip["destination"], trip["soldiers"])
-                returning.append((trip["soldiers"], trip["vertices"][0]))
+                returning.append((trip["soldiers"], trip["vertices"][0])) # the first vertex of the trip is where they were
                 del self.trips[trip_id]
 
         helicopter_ids = list(self.flights.keys())
@@ -315,20 +385,21 @@ class Simulation:
             flight = self.flights[helicopter_id]
             if tower_ids is None or flight["destination"] in tower_ids:
                 self._release_seats(flight["destination"], flight["reserved"])
-                self.budget_available = self.budget_available + flight["cost"]
+                self.budget_available = self.budget_available + flight["cost"] # the money comes back
                 self.budget_reserved = self.budget_reserved - flight["cost"]
                 helicopter = self.helicopters[helicopter_id]
-                helicopter.uses = helicopter.uses - 1  # el uso no se gasta
-                helicopter.available = True  # nunca despegó: sigue donde estaba
+                helicopter.uses = helicopter.uses - 1  # the use is not spent
+                helicopter.available = True  # it never took off: it stays where it was
                 returning.append((flight["soldiers"], flight["pickup"]))
                 del self.flights[helicopter_id]
 
-        # Se devuelven después de liberar todos los cupos, para que quepan en su torre de origen
+        # They go back after all the places are freed, so they fit in their first tower
         for soldier_ids, origin_id in returning:
             for soldier_id in soldier_ids:
                 self._return_soldier(soldier_id, origin_id)
 
     def _release_seats(self, vertex_id, soldier_ids):
+        """Cancels the reserved places of those soldiers in the tower vertex_id (if the tower exists)."""
         if vertex_id not in self.towers:
             return
         tower = self.towers[vertex_id]
@@ -337,14 +408,15 @@ class Simulation:
                 tower.cancel_reservation(soldier_id)
 
     def _return_soldier(self, soldier_id, origin_id):
-        # A su torre si sigue existiendo y tiene cupo; a su helipuerto si sigue existiendo; si no, a la base
+        """Puts a soldier back where it was before its order was cancelled:
+        in its tower if it still exists and has a free place; at its helipad if it still exists; if not, at the base."""
         soldier = self.soldiers[soldier_id]
         base_id = self.elevated_graph.base_id
         exists = origin_id in self.elevated_graph.vertices
 
         if exists and origin_id in self.towers and self.towers[origin_id].free_slots() > 0:
             self.towers[origin_id].reserve(soldier_id)
-            self._arrive_at_tower(soldier_id, origin_id)  # de Fab: deja status, location y next_attack
+            self._arrive_at_tower(soldier_id, origin_id)  # Fab's: sets status, location and next_attack
             return
 
         if exists and self.elevated_graph.get_vertex(origin_id).vertex_type == "helipad":
@@ -356,15 +428,17 @@ class Simulation:
         soldier.location_id = base_id
 
     def _cancel_orders(self, tower):
-        # Antes de iniciar nadie se ha movido: se cancela la reserva y el soldado se queda donde estaba
-        soldier_ids = []
+        """Cancels every reserved place of the tower. Before the start nobody has moved,
+        so the soldier stays where it was."""
+        soldier_ids = [] # a copy, because cancel_reservation changes tower.reserved while we walk it
         for soldier_id in tower.reserved:
             soldier_ids.append(soldier_id)
 
         for soldier_id in soldier_ids:
             tower.cancel_reservation(soldier_id)
 
-    def _remove_tower(self, vertex_id):  # cancela sus órdenes, manda a la base a sus presentes y la borra
+    def _remove_tower(self, vertex_id):
+        """Removes a tower: cancels its orders, sends its present soldiers to the base and deletes it."""
         tower = self.towers[vertex_id]
         base_id = self.elevated_graph.base_id
 
@@ -377,7 +451,11 @@ class Simulation:
 
         del self.towers[vertex_id]
 
-    def _after_edit(self, removed_vertex_id=None):  # se llama solo si la edición salió bien
+    def _after_edit(self, removed_vertex_id=None):
+        """What happens after every edit of the graph (only if the edit worked):
+        all the orders are cancelled; if a vertex was removed, its tower is removed, its soldiers at a helipad
+        go to the base and its helicopters move to the helipad closest to the base.
+        The proposal and the route are marked as old, so they are calculated again at the start."""
         self._cancel_trips_and_flights()
         for tower in self.towers.values():
             self._cancel_orders(tower)
@@ -397,7 +475,8 @@ class Simulation:
         self.proposal_outdated = True
         self.route_outdated = True
 
-    def _standing_at_helipad(self, vertex_id):  # soldados parados en ese helipuerto
+    def _standing_at_helipad(self, vertex_id):
+        """Returns the ids of the soldiers that are waiting at that helipad."""
         result = []
         for soldier in self.soldiers.values():
             if soldier.status == "helipad" and soldier.location_id == vertex_id:
@@ -405,6 +484,10 @@ class Simulation:
         return result
 
     def preview_edit(self, vertex_id=None):
+        """Says, BEFORE an edit, who would be affected, without changing anything:
+        {"cancelled_orders": soldiers whose order would be cancelled, "back_to_base": soldiers that would go
+        back to the base because the vertex vertex_id is removed}.
+        Front: to ask the user "are you sure?" before editing the graph."""
         back_to_base = []
         if vertex_id in self.towers:
             for soldier_id in self.towers[vertex_id].soldiers:
@@ -415,74 +498,89 @@ class Simulation:
 
         return {"cancelled_orders": self._pending_orders(), "back_to_base": back_to_base}
 
+    # The 8 edit methods: each one checks that the graph can be edited, makes the change in the graph
+    # (if it fails, the error comes out and nothing changes) and then calls _after_edit.
+    # Front: the graph editor uses them; the data dicts have the same keys as the JSON.
+
     def add_elevated_vertex(self, data):
+        """Adds a vertex to GE from a dict like the ones of the JSON."""
         self._check_editable()
         self.elevated_graph.add_vertex(build_elevated_vertex(data))
         self._after_edit()
 
     def add_elevated_edge(self, data):
+        """Adds a path or a bridge to GE from a dict like the ones of the JSON."""
         self._check_editable()
         self.elevated_graph.add_edge(build_elevated_edge(data))
         self._after_edit()
 
     def add_maze_vertex(self, data):
+        """Adds an intersection to GM from a dict like the ones of the JSON."""
         self._check_editable()
         self.maze_graph.add_vertex(build_maze_vertex(data))
         self._after_edit()
 
     def add_maze_edge(self, data):
+        """Adds a corridor to GM from a dict like the ones of the JSON."""
         self._check_editable()
         self.maze_graph.add_edge(build_maze_edge(data))
         self._after_edit()
 
     def remove_elevated_vertex(self, vertex_id):
+        """Removes a vertex of GE with its edges (the base can not be removed)."""
         self._check_editable()
         self.elevated_graph.remove_vertex(vertex_id)
         self._after_edit(vertex_id)
 
     def remove_elevated_edge(self, edge_id):
+        """Removes a path or a bridge of GE."""
         self._check_editable()
         self.elevated_graph.remove_edge(edge_id)
         self._after_edit()
 
     def remove_maze_vertex(self, vertex_id):
+        """Removes an intersection of GM with its corridors."""
         self._check_editable()
         self.maze_graph.remove_vertex(vertex_id)
         self._after_edit()
 
     def remove_maze_edge(self, edge_id):
+        """Removes a corridor of GM."""
         self._check_editable()
         self.maze_graph.remove_edge(edge_id)
         self._after_edit()
 
     # =====================================================================
-    # --- Parte de Fab (rama backendF) ---
+    # --- Fab: Fab's part (branch backendF) ---
+    # Everything from here to the end of the file was made by Fab, except the lines marked as Valery's.
     # =====================================================================
 
-    # --- Reloj lógico (tarea 1) ---
+    # --- Fab: logical clock (task 1) ---
 
     def reset_fab_state(self):
-        """Deja en su estado inicial todo lo que agrega Fab (contrato D79).
-        Reinicia el reloj interno, los turnos de ataque, el movimiento del convoy, los vuelos,
-        los traslados terrestres y las reconstrucciones de puentes.
-        Se llama desde __init__; Valery lo llamará también desde load_scenario.
-        Cada atributo nuevo de Fab debe reiniciarse aquí."""
-        self.ticks = 0             # pasos de TIME_STEP ya simulados (entero, sin errores de redondeo)
-        self.pending_time = 0.0    # segundos recibidos en update que todavía no completan un paso
-        self.next_attack = {}      # soldier_id -> paso (tick) desde el que puede volver a atacar (F18)
-        self.convoy_edge_id = None     # id del corredor de GM que recorre el convoy (None si está parado en un vértice)
-        self.convoy_target_id = None   # vértice al que llega al terminar ese corredor
-        self.convoy_progress = 0.0     # segundos que lleva dentro del corredor actual
-        self.flights = {}              # helicopter_id -> dict con el vuelo en curso (F40)
-        self.trips = {}                # trip_id -> dict con el traslado terrestre en curso (F49)
-        self.trip_counter = 0          # para generar los ids trip_1, trip_2...
-        self.rebuilds = {}             # edge_id -> {"soldiers": [...], "time_left": segundos} (F54)
-        self.rebuild_queue = []        # ids de puentes destruidos que esperan N soldados libres (F53)
+        """Fab. Puts everything Fab adds back to its first state (agreement D79).
+        It resets the inner clock, the attack turns, the movement of the convoy, the flights,
+        the ground trips and the rebuilding of bridges.
+        It is called from __init__ and from load_scenario.
+        Every new attribute of Fab must be reset here."""
+        self.ticks = 0             # steps of TIME_STEP already simulated (an integer, so no rounding errors)
+        self.pending_time = 0.0    # seconds received in update that do not make a full step yet
+        self.next_attack = {}      # soldier_id -> step (tick) from which it can attack again (F18)
+        self.convoy_edge_id = None     # id of the GM corridor the convoy is crossing (None if it is stopped at a vertex)
+        self.convoy_target_id = None   # vertex it gets to when it finishes that corridor
+        self.convoy_progress = 0.0     # seconds it has been inside the current corridor
+        self.flights = {}              # helicopter_id -> dict with the flight in progress (F40)
+        self.trips = {}                # trip_id -> dict with the ground trip in progress (F49)
+        self.trip_counter = 0          # to make the ids trip_1, trip_2...
+        self.rebuilds = {}             # edge_id -> {"soldiers": [...], "time_left": seconds} (F54)
+        self.rebuild_queue = []        # ids of destroyed bridges that wait for N free soldiers (F53)
 
     def start(self):
-        """Inicia la simulación. Desde aquí el reloj avanza con update(dt).
-        Falla y no cambia nada si: no hay escenario, ya se había iniciado
-        o no se ha fijado cuántos soldados reconstruyen un puente (F7)."""
+        """Fab. Starts the battle. From here the clock moves with update(dt).
+        It fails and changes nothing if: there is no scenario, it already started,
+        or the number of soldiers that rebuild a bridge was not set (F7).
+        Before starting it calls prepare_start (Valery's): route, proposal and towers.
+        Front: the "start" button calls this."""
         if self.elevated_graph is None:
             raise InvalidOperationError("scenario")
 
@@ -492,20 +590,20 @@ class Simulation:
         if self.rebuild_soldiers is None:
             raise InvalidOperationError("rebuild_soldiers")
 
-        self.prepare_start()  # grafo dinámico: ruta, propuesta y torres (D95)
+        self.prepare_start()  # Valery's: dynamic graph, route, proposal and towers (D95)
 
         self.started = True
 
     def is_running(self):
-        """Dice si la simulación está corriendo: ya inició y todavía no tiene resultado."""
+        """Fab. Says if the battle is running: it already started and it has no result yet."""
         return self.started and self.result is None
 
     def update(self, dt):
-        """El front la llama en cada frame con los segundos reales que pasaron (dt).
-        Guarda dt en pending_time y ejecuta tantos pasos fijos de TIME_STEP como
-        quepan; lo que sobra queda para el siguiente frame. Así el resultado no
-        depende de los FPS (F5). Antes de iniciar o con el juego terminado no hace nada.
-        Un dt que no sea un número finito >= 0 lanza InvalidDataError(dt)."""
+        """Fab. Moves the game forward dt seconds.
+        It keeps dt in pending_time and runs as many fixed steps of TIME_STEP as fit; what is left waits for
+        the next frame. Like this the result does not depend on the FPS (F5). Before the start or when the game
+        is over it does nothing. A dt that is not a finite number >= 0 raises InvalidDataError(dt).
+        Front: the front calls it in every frame with the real seconds that passed."""
         if not isinstance(dt, (int, float)) or isinstance(dt, bool):
             raise InvalidDataError(dt)
 
@@ -517,21 +615,21 @@ class Simulation:
 
         self.pending_time = self.pending_time + dt
 
-        while self.pending_time + EPSILON >= TIME_STEP and self.is_running():
+        while self.pending_time + EPSILON >= TIME_STEP and self.is_running(): # one step for each full TIME_STEP
             self.pending_time = self.pending_time - TIME_STEP
             self._step()
 
-        if self.pending_time < 0:  # el EPSILON puede dejar un negativo diminuto
+        if self.pending_time < 0:  # EPSILON can leave a tiny negative number
             self.pending_time = 0.0
 
     def _step(self):
-        """Avanza el reloj un paso de TIME_STEP y resuelve lo que pasa en ese instante,
-        en el orden del PDF (sección 11): primero movimientos, luego ataques (y victoria por
-        eliminación), después máquinas vivas en la salida y por último el límite de tiempo (F8).
-        Si una etapa termina el juego, las siguientes ya no se ejecutan. Por ese orden, si la
-        última máquina muere justo al llegar a la salida, gana la resistencia (F26)."""
+        """Fab. Moves the clock one step of TIME_STEP and solves what happens in that moment,
+        in the order of the PDF (section 11): first movements, then attacks (and victory by elimination),
+        then live machines at the exit, and last the time limit (F8).
+        If one stage ends the game, the next ones are not run. Because of this order, if the last machine
+        dies just when it gets to the exit, the resistance wins (F26)."""
         self.ticks = self.ticks + 1
-        self.clock = round(self.ticks * TIME_STEP, 1)  # se calcula desde ticks para no acumular error
+        self.clock = round(self.ticks * TIME_STEP, 1)  # calculated from ticks so the error does not add up
 
         self._advance_movements()
 
@@ -547,59 +645,59 @@ class Simulation:
         self._check_time_limit()
 
     def _advance_movements(self):
-        """Mueve en este paso todo lo que se desplaza con el reloj: primero el convoy (tarea 5)
-        y luego soldados, vuelos y reconstrucciones (tareas 6, 7 y 8)."""
+        """Fab. Moves in this step everything that moves with the clock: first the convoy (task 5)
+        and then soldiers, flights and rebuilding (tasks 6, 7 and 8)."""
         self._move_convoy(TIME_STEP)
         self._advance_units()
 
     def _advance_units(self):
-        """Mueve lo que no es el convoy, en este orden: vuelos de helicóptero (tarea 6), traslados a
-        pie y en moto con su desgaste de puentes (tareas 7 y 8) y reconstrucción de puentes (tarea 8)."""
+        """Fab. Moves what is not the convoy, in this order: helicopter flights (task 6), trips on foot and
+        by motorcycle with the wear of the bridges (tasks 7 and 8), and rebuilding of bridges (task 8)."""
         self._move_helicopters(TIME_STEP)
         self._move_trips(TIME_STEP)
         self._advance_rebuilds(TIME_STEP)
 
     def _resolve_attacks(self):
-        """Ataques de todos los soldados presentes en torres durante este paso (tarea 3).
-        Atacan uno por uno, ordenados por id de soldado (F21): cada uno ve la vida ya
-        actualizada por el anterior, así nadie le dispara a una máquina recién destruida.
-        Un soldado ataca si ya le llegó su turno y hay máquinas vivas a su alcance; si no
-        hay ninguna, queda listo y dispara en cuanto el convoy entre en su alcance (F19).
-        La victoria por eliminación se revisa después, en _check_elimination."""
+        """Fab. Attacks of all the soldiers present in towers during this step (task 3).
+        They attack one by one, sorted by soldier id (F21): each one sees the life already
+        updated by the one before, so nobody shoots a machine that was just destroyed.
+        A soldier attacks if its turn already came and there are live machines in its range; if there are
+        none, it stays ready and shoots as soon as the convoy enters its range (F19).
+        The victory by elimination is checked later, in _check_elimination."""
         if self.convoy is None:
             return
 
-        present = []  # tuplas (soldier_id, vertex_id de su torre)
+        present = []  # tuples (soldier_id, vertex_id of its tower)
         for tower in self.towers.values():
             for soldier_id in tower.soldiers:
                 present.append((soldier_id, tower.vertex_id))
-        present.sort()  # ordena por id de soldado
+        present.sort()  # sorted by soldier id
 
         for soldier_id, vertex_id in present:
             if self.convoy.is_destroyed():
                 return
 
             if self.ticks < self.next_attack[soldier_id]:
-                continue  # todavía no le toca
+                continue  # it is not its turn yet
 
             soldier = self.soldiers[soldier_id]
             targets = self._targets_in_range(soldier, vertex_id)
             if len(targets) == 0:
-                continue  # sin blancos: queda listo para el siguiente paso
+                continue  # no targets: it stays ready for the next step
 
             self._attack(soldier, targets)
-            self.next_attack[soldier_id] = self.ticks + self._attack_period(soldier)
+            self.next_attack[soldier_id] = self.ticks + self._attack_period(soldier) # its next turn
 
     def _check_elimination(self):
-        """Victoria por eliminación: todas las máquinas del convoy están destruidas (F24).
-        Se revisa justo después de los ataques, antes que la salida y el tiempo."""
+        """Fab. Victory by elimination: all the machines of the convoy are destroyed (F24).
+        It is checked right after the attacks, before the exit and the time."""
         if self.convoy is not None and self.convoy.is_destroyed():
             self._finish("victory_elimination")
 
     def _check_exit(self):
-        """Derrota si el convoy, con al menos una máquina viva, está en el vértice de salida (F25).
-        Cuenta cuando termina el último corredor y queda parado en la salida, no al entrar al
-        corredor. Como las máquinas viajan juntas, basta con mirar la posición del convoy."""
+        """Fab. Defeat if the convoy, with at least one live machine, is at the exit vertex (F25).
+        It counts when it finishes the last corridor and stops at the exit, not when it enters the corridor.
+        Since the machines travel together, it is enough to look at the position of the convoy."""
         if self.convoy is None or self.convoy.is_destroyed():
             return
 
@@ -607,22 +705,23 @@ class Simulation:
             self._finish("defeat")
 
     def _check_time_limit(self):
-        """Victoria por resistencia al llegar a TIME_LIMIT segundos sin llegada enemiga."""
+        """Fab. Victory by resistance when TIME_LIMIT seconds pass and the enemy did not get out."""
         if self.clock >= TIME_LIMIT:
             self._finish("victory_resistance")
 
     def _finish(self, result):
-        """Termina la simulación guardando el resultado. Desde aquí update no avanza más.
-        started sigue en True: para jugar otro escenario el front crea otro Simulation() (D43)."""
+        """Fab. Ends the battle and saves the result. From here update does not move anymore.
+        started stays True: to play another scenario the front creates another Simulation() (D43)."""
         self.result = result
 
-    # --- Compra de soldados y presupuesto (tarea 2) ---
+    # --- Fab: buying soldiers and budget (task 2) ---
 
     def buy_soldier(self, soldier_type):
-        """Compra un soldado del tipo pedido y lo deja en la base (PDF, sección 7).
-        Se puede comprar antes y durante la batalla, pero no con el juego terminado (F11).
-        Revisa todo antes de cambiar algo: si falla, no se crea el soldado ni se cobra.
-        Descuenta su costo del presupuesto disponible y devuelve el id del nuevo soldado."""
+        """Fab. Buys a soldier of the type asked for and leaves it at the base (PDF, section 7).
+        It can be bought before and during the battle, but not when the game is over (F11).
+        It checks everything before changing anything: if it fails, the soldier is not created and nothing is paid.
+        It takes its cost from the available money and returns the id of the new soldier.
+        Front: the buy buttons call this."""
         if self.elevated_graph is None:
             raise InvalidOperationError("scenario")
 
@@ -633,7 +732,7 @@ class Simulation:
             raise InvalidDataError(soldier_type)
 
         cost = SOLDIER_STATS[soldier_type]["cost"]
-        if cost > self.budget_available:  # nunca saldo negativo (PDF, sección 10)
+        if cost > self.budget_available:  # the money can never be negative (PDF, section 10)
             raise InvalidOperationError(soldier_type)
 
         soldier_id = self._next_soldier_id(soldier_type)
@@ -642,17 +741,17 @@ class Simulation:
         return soldier_id
 
     def _next_soldier_id(self, soldier_type):
-        """Busca el primer id libre del tipo, con la misma forma que usa el loader:
-        si ya existen infantry_1 e infantry_2, devuelve infantry_3 (F13)."""
+        """Fab. Looks for the first free id of the type, with the same shape the loader uses:
+        if infantry_1 and infantry_2 already exist, it returns infantry_3 (F13)."""
         number = 1
         while soldier_type + "_" + str(number) in self.soldiers:
             number = number + 1
         return soldier_type + "_" + str(number)
 
     def _reserve_money(self, amount):
-        """Pasa dinero de disponible a reservado (F12). Lo usará el helicóptero (tarea 6):
-        al autorizar un vuelo se reserva su costo para que nadie más lo gaste.
-        Si no alcanza el disponible lanza InvalidOperationError("budget") y no cambia nada."""
+        """Fab. Moves money from available to reserved (F12). The helicopter uses it (task 6):
+        when a flight is ordered, its cost is reserved so nobody else spends it.
+        If there is not enough available money, raises InvalidOperationError("budget") and nothing changes."""
         if amount > self.budget_available:
             raise InvalidOperationError("budget")
 
@@ -660,63 +759,63 @@ class Simulation:
         self.budget_reserved = self.budget_reserved + amount
 
     def _spend_reserved(self, amount):
-        """Gasta dinero que ya estaba reservado (F12): sale del reservado y no vuelve al disponible.
-        Lo usará el helicóptero (tarea 6) cuando termine el vuelo."""
+        """Fab. Spends money that was already reserved (F12): it leaves the reserved money and does not go back
+        to the available money. The helicopter uses it (task 6) when the flight ends."""
         self.budget_reserved = self.budget_reserved - amount
 
     def _collect_reward(self, machine):
-        """Suma la recompensa de una máquina destruida al presupuesto disponible (F14).
-        El combate (tarea 3) la llama solo cuando take_damage devuelve True, y eso pasa
-        una sola vez por máquina (D39): así cada recompensa entra una sola vez."""
+        """Fab. Adds the reward of a destroyed machine to the available money (F14).
+        The combat (task 3) calls it only when take_damage returns True, and that happens
+        only once per machine (D39): so each reward comes in only once."""
         self.budget_available = self.budget_available + machine.reward
 
-    # --- Combate (tarea 3) ---
+    # --- Fab: combat (task 3) ---
 
     def _arrive_at_tower(self, soldier_id, vertex_id):
-        """Deja a un soldado presente en la torre de vertex_id (F22). Lo usarán los
-        helicópteros y traslados (tareas 6 y 7) cuando un soldado llegue a su destino.
-        El soldado debía tener un cupo reservado en esa torre (Tower.arrive lo revisa).
-        Puede atacar desde el paso siguiente, no en el mismo en que llega (PDF, sección 5).
-        Si la torre o el soldado no existen lanza NotFoundError; si falla, nada cambia."""
+        """Fab. Makes a soldier present in the tower of vertex_id (F22). Helicopters and trips (tasks 6 and 7)
+        use it when a soldier gets to its destination.
+        The soldier must have a reserved place in that tower (Tower.arrive checks it).
+        It can attack from the next step, not in the same step it arrives (PDF, section 5).
+        If the tower or the soldier do not exist, raises NotFoundError; if it fails, nothing changes."""
         if vertex_id not in self.towers:
             raise NotFoundError(vertex_id)
 
         if soldier_id not in self.soldiers:
             raise NotFoundError(soldier_id)
 
-        self.towers[vertex_id].arrive(soldier_id)  # InvalidOperationError si no tenía reserva
+        self.towers[vertex_id].arrive(soldier_id)  # InvalidOperationError if it had no reserved place
 
         soldier = self.soldiers[soldier_id]
         soldier.status = "tower"
         soldier.location_id = vertex_id
-        self.next_attack[soldier_id] = self.ticks + 1
+        self.next_attack[soldier_id] = self.ticks + 1 # it can shoot from the next step
 
     def _attack_period(self, soldier):
-        """Cuántos pasos espera un soldado entre ataques: 1 / frecuencia, en pasos de 0,1 s.
-        Infantería 10 pasos (1 s), francotirador 20 (2 s), artillero 50 (5 s)."""
+        """Fab. How many steps a soldier waits between attacks: 1 / frequency, in steps of 0.1 s.
+        Infantry 10 steps (1 s), sniper 20 (2 s), artillery 50 (5 s)."""
         return round(1 / (soldier.frequency * TIME_STEP))
 
     def _convoy_position(self):
-        """Devuelve (x, y) del convoy; todas sus máquinas comparten esa posición (PDF, sección 6).
-        Parado en un vértice: las coordenadas de ese vértice. Dentro de un corredor: un punto en
-        línea recta entre sus dos extremos, según la parte del tiempo que ya recorrió (F33).
-        Por ejemplo, a la mitad del tiempo del corredor está en su punto medio."""
+        """Fab. Returns (x, y) of the convoy; all its machines share that position (PDF, section 6).
+        Stopped at a vertex: the coordinates of that vertex. Inside a corridor: a point on the straight line
+        between its two ends, by the part of the time it already traveled (F33).
+        For example, at half of the time of the corridor it is at its middle point."""
         start = self.maze_graph.get_vertex(self.convoy.current_vertex_id)
         if self.convoy_edge_id is None:
             return start.x, start.y
 
         end = self.maze_graph.get_vertex(self.convoy_target_id)
         edge = self.maze_graph.get_edge(self.convoy_edge_id)
-        fraction = self.convoy_progress / edge.travel_time()  # 0 al empezar, 1 al terminar
+        fraction = self.convoy_progress / edge.travel_time()  # 0 at the start, 1 at the end
         x = start.x + (end.x - start.x) * fraction
         y = start.y + (end.y - start.y) * fraction
         return x, y
 
     def _targets_in_range(self, soldier, vertex_id):
-        """Devuelve las máquinas vivas al alcance del soldado que está en la torre vertex_id.
-        Alcance: effective_range con la altura de la torre y el beta del escenario.
-        Distancia en 2D (D42) desde la torre hasta el convoy; cuenta si es <= Ref (F17).
-        Como todas las máquinas comparten posición, o están todas al alcance o ninguna."""
+        """Fab. Returns the live machines in range of the soldier that is in the tower vertex_id.
+        Range: effective_range with the height of the tower and the beta of the scenario.
+        Distance in 2D (D42) from the tower to the convoy; it counts if it is <= Ref (F17).
+        Since all the machines share the position, either all of them are in range or none."""
         tower_vertex = self.elevated_graph.get_vertex(vertex_id)
         reach = effective_range(soldier.base_range, self.parameters["beta"], tower_vertex.height)
 
@@ -730,9 +829,9 @@ class Simulation:
         return self.convoy.alive_machines()
 
     def _attack(self, soldier, targets):
-        """Aplica un ataque del soldado sobre la lista de máquinas vivas a su alcance.
-        Artillero: daña a todas. Infantería y francotirador: solo a la de menor vida
-        actual; si empatan, a la de menor id en orden de texto (F20)."""
+        """Fab. Makes one attack of the soldier on the list of live machines in its range.
+        Artillery: hurts all of them. Infantry and sniper: only the one with the least life right now;
+        if they tie, the one with the smaller id in text order (F20)."""
         if soldier.soldier_type == "artillery":
             for machine in targets:
                 self._hit(machine, soldier.damage)
@@ -740,51 +839,52 @@ class Simulation:
 
         target = targets[0]
         for machine in targets:
-            # compara primero la vida y, si empatan, el id
+            # compares the life first and, if they tie, the id
             if (machine.current_hp, machine.id) < (target.current_hp, target.id):
                 target = machine
         self._hit(target, soldier.damage)
 
     def _hit(self, machine, damage):
-        """Resta daño a una máquina. Si ese golpe la destruye (take_damage devuelve True,
-        solo una vez por máquina, D39), suma su recompensa al presupuesto (F14)."""
+        """Fab. Takes damage from a machine. If that hit destroys it (take_damage returns True,
+        only once per machine, D39), it adds its reward to the money (F14)."""
         killed = machine.take_damage(damage)
         if killed:
             self._collect_reward(machine)
 
-    # --- Movimiento del convoy (tarea 5) ---
+    # --- Fab: movement of the convoy (task 5) ---
 
     def get_convoy_position(self):
-        """Lectura para el front: (x, y) del convoy en este momento, también en medio de un
-        corredor. None si no hay escenario cargado."""
+        """Fab. Returns (x, y) of the convoy right now, also in the middle of a corridor.
+        None if no scenario is loaded.
+        Front: to draw the convoy in every frame."""
         if self.convoy is None:
             return None
         return self._convoy_position()
 
     def _move_convoy(self, seconds):
-        """Avanza el convoy 'seconds' segundos por GM (F32).
-        Si termina un corredor, llama a convoy.move_to(destino) (el actual pasa a ser el anterior)
-        y, si no está en la salida, elige en ese instante el siguiente corredor; el tiempo que
-        sobró se usa en el corredor nuevo (F31). Nunca cambia de dirección dentro de un corredor.
-        No se mueve si no hay convoy, si está destruido o si ya está parado en la salida."""
+        """Fab. Moves the convoy 'seconds' seconds through GM (F32).
+        If it finishes a corridor, it calls convoy.move_to(destination) (the current one becomes the previous one)
+        and, if it is not at the exit, it chooses the next corridor in that moment; the time that was left
+        is used in the new corridor (F31). It never changes direction inside a corridor.
+        It does not move if there is no convoy, if it is destroyed or if it is already stopped at the exit."""
         if self.convoy is None or self.convoy.is_destroyed():
             return
 
         remaining = seconds
         while remaining > EPSILON:
-            if self.convoy_edge_id is None:
+            if self.convoy_edge_id is None: # it is stopped at a vertex: it must choose a corridor
                 if self.convoy.current_vertex_id == self.maze_graph.exit_id:
-                    return  # llegó: la derrota la decide _check_exit (F25)
+                    return  # it arrived: the defeat is decided by _check_exit (F25)
                 self._start_next_convoy_edge()
 
             edge = self.maze_graph.get_edge(self.convoy_edge_id)
             time_left = edge.travel_time() - self.convoy_progress
 
-            if remaining + EPSILON < time_left:  # no alcanza a terminar el corredor en este paso
+            if remaining + EPSILON < time_left:  # it can not finish the corridor in this step
                 self.convoy_progress = self.convoy_progress + remaining
                 return
 
-            # termina el corredor: llega al vértice destino y guarda lo que sobró del paso
+            # it finishes the corridor: it gets to the destination vertex and keeps what was left of the step
             remaining = remaining - time_left
             self.convoy.move_to(self.convoy_target_id)
             self.convoy_edge_id = None
@@ -792,8 +892,8 @@ class Simulation:
             self.convoy_progress = 0.0
 
     def _start_next_convoy_edge(self):
-        """Pone al convoy a recorrer el siguiente corredor, desde el vértice donde está parado.
-        El destino es el otro extremo del corredor elegido."""
+        """Fab. Makes the convoy start the next corridor, from the vertex where it is stopped.
+        The destination is the other end of the chosen corridor."""
         edge_id = self._choose_next_convoy_edge()
         edge = self.maze_graph.get_edge(edge_id)
         self.convoy_edge_id = edge_id
@@ -801,23 +901,25 @@ class Simulation:
         self.convoy_progress = 0.0
 
     def _choose_next_convoy_edge(self):
-        """Único lugar donde se decide el siguiente corredor del convoy (D72).
-        Navegación reactiva de Val (Parte 12): choose_next_edge con el peso actual del convoy."""
+        """The only place where the next corridor of the convoy is decided (D72).
+        The method is Fab's, but what it does inside is Valery's reactive navigation (Part 12):
+        choose_next_edge with the current weight of the convoy, and it saves the planned route."""
         current_id = self.convoy.current_vertex_id
         edge_id = choose_next_edge(self.maze_graph, current_id, self.convoy.previous_vertex_id,
                                    self.convoy_weight)
         self.current_convoy_route = planned_route(self.maze_graph, current_id, edge_id, self.convoy_weight)
         return edge_id
 
-    # --- Helicópteros (tarea 6) ---
+    # --- Fab: helicopters (task 6) ---
 
     def send_helicopter(self, helicopter_id, soldier_ids, pickup_id, destination_id):
-        """Ordena un vuelo: el helicóptero recoge 1 a 4 soldados en pickup_id y los lleva a destination_id
-        (PDF, sección 9). Recogida válida: base, torre construida o helipuerto. Destino válido: torre
-        construida o helipuerto (F36). Primero revisa todo; si algo falla lanza el error y nada cambia.
-        Si todo está bien: reserva el costo (F12), gasta un uso, deja el helicóptero ocupado, sube a los
-        soldados (quedan en tránsito, F39) y reserva en la torre destino los cupos libres que haya (F38).
-        El vuelo avanza solo con el reloj; los que no quepan se reparten al llegar."""
+        """Fab. Orders a flight: the helicopter picks up 1 to 4 soldiers at pickup_id and takes them to destination_id
+        (PDF, section 9). Valid pickup: base, built tower or helipad. Valid destination: built tower
+        or helipad (F36). First it checks everything; if something fails it raises the error and nothing changes.
+        If everything is fine: it reserves the cost (F12), spends one use, marks the helicopter as busy, gets the
+        soldiers on board (they are in transit, F39) and reserves the free places of the destination tower (F38).
+        The flight moves only with the clock; the ones that do not fit are shared out when it arrives.
+        Front: the helicopter order (choose helicopter, soldiers, pickup and destination) calls this."""
         if self.elevated_graph is None:
             raise InvalidOperationError("scenario")
 
@@ -828,14 +930,14 @@ class Simulation:
             raise NotFoundError(helicopter_id)
 
         helicopter = self.helicopters[helicopter_id]
-        if helicopter_id in self.flights or not helicopter.can_fly():
+        if helicopter_id in self.flights or not helicopter.can_fly(): # it is already flying or it has no uses left
             raise InvalidOperationError(helicopter_id)
 
         if not isinstance(soldier_ids, (list, tuple)):
             raise InvalidDataError(soldier_ids)
-        helicopter.check_load(len(soldier_ids))  # InvalidDataError si no son de 1 a 4
+        helicopter.check_load(len(soldier_ids))  # InvalidDataError if they are not 1 to 4
         if len(set(soldier_ids)) != len(soldier_ids):
-            raise InvalidDataError(len(soldier_ids))  # soldados repetidos
+            raise InvalidDataError(len(soldier_ids))  # repeated soldiers
 
         self._check_flight_point(pickup_id, True)
         self._check_flight_point(destination_id, False)
@@ -847,12 +949,12 @@ class Simulation:
                 raise NotFoundError(soldier_id)
             soldier = self.soldiers[soldier_id]
             if soldier.location_id != pickup_id or soldier.status not in ("base", "tower", "helipad"):
-                raise InvalidOperationError(soldier_id)  # no está en la recogida o no está libre
+                raise InvalidOperationError(soldier_id)  # it is not at the pickup or it is not free
 
         if helicopter.cost > self.budget_available:
             raise InvalidOperationError("budget")
 
-        # --- todo está bien: desde aquí se cambia el estado ---
+        # --- everything is fine: from here the state changes ---
         self._reserve_money(helicopter.cost)
         helicopter.use()
         helicopter.available = False
@@ -864,29 +966,30 @@ class Simulation:
             phase = "to_destination"
             target = destination_id
         else:
-            phase = "to_pickup"  # primero vuela vacío hasta la recogida (F35)
+            phase = "to_pickup"  # first it flies empty to the pickup (F35)
             target = pickup_id
 
         self.flights[helicopter_id] = {
-            "soldiers": list(soldier_ids),  # soldados a bordo
-            "reserved": self._reserve_seats(destination_id, list(soldier_ids)),  # bajan en la próxima torre
+            "soldiers": list(soldier_ids),  # soldiers on board
+            "reserved": self._reserve_seats(destination_id, list(soldier_ids)),  # they get off at the next tower
             "pickup": pickup_id,
             "destination": destination_id,
-            "phase": phase,          # to_pickup, to_destination, distributing o returning
+            "phase": phase,          # to_pickup, to_destination, distributing, returning or to_base
             "from": helicopter.location_id,
             "to": target,
-            "progress": 0.0,         # segundos dentro del tramo actual
+            "progress": 0.0,         # seconds inside the current part of the flight
             "cost": helicopter.cost,
         }
 
     def get_helicopter_position(self, helicopter_id):
-        """Lectura para el front: (x, y) del helicóptero ahora mismo, en línea recta entre los
-        extremos del tramo que esté volando. NotFoundError si el helicóptero no existe."""
+        """Fab. Returns (x, y) of the helicopter right now, on the straight line between the ends of the part
+        it is flying. NotFoundError if the helicopter does not exist.
+        Front: to draw the helicopter in every frame."""
         if helicopter_id not in self.helicopters:
             raise NotFoundError(helicopter_id)
 
         helicopter = self.helicopters[helicopter_id]
-        if helicopter_id not in self.flights:
+        if helicopter_id not in self.flights: # not flying: it is at its vertex
             vertex = self.elevated_graph.get_vertex(helicopter.location_id)
             return vertex.x, vertex.y
 
@@ -896,11 +999,12 @@ class Simulation:
         duration = helicopter.duration(start, end)
         if duration == 0:
             return end.x, end.y
-        fraction = flight["progress"] / duration
+        fraction = flight["progress"] / duration # 0 at the start of this part, 1 at the end
         return start.x + (end.x - start.x) * fraction, start.y + (end.y - start.y) * fraction
 
     def get_helicopter_passengers(self, helicopter_id):
-        """Lectura para el front: lista de ids de los soldados a bordo ([] si no está volando)."""
+        """Fab. Returns the list of ids of the soldiers on board ([] if it is not flying).
+        Front: to show who goes in the helicopter."""
         if helicopter_id not in self.helicopters:
             raise NotFoundError(helicopter_id)
         if helicopter_id not in self.flights:
@@ -908,10 +1012,10 @@ class Simulation:
         return list(self.flights[helicopter_id]["soldiers"])
 
     def _check_flight_point(self, vertex_id, is_pickup):
-        """Revisa que un vértice sirva para el vuelo (F36). Debe existir en GE (si no, NotFoundError).
-        Torres construidas y helipuertos sirven siempre; la base solo como recogida.
-        Cualquier otro vértice (tránsito, candidato sin torre) lanza InvalidOperationError."""
-        vertex = self.elevated_graph.get_vertex(vertex_id)  # NotFoundError si no existe
+        """Fab. Checks that a vertex can be used in a flight (F36). It must exist in GE (if not, NotFoundError).
+        Built towers and helipads are always fine; the base only as a pickup.
+        Any other vertex (transit, candidate without tower) raises InvalidOperationError."""
+        vertex = self.elevated_graph.get_vertex(vertex_id)  # NotFoundError if it does not exist
 
         if vertex_id in self.towers or vertex.vertex_type == "helipad":
             return
@@ -920,8 +1024,8 @@ class Simulation:
         raise InvalidOperationError(vertex_id)
 
     def _board(self, soldier_id):
-        """Saca a un soldado de su lugar para viajar (en helicóptero o por tierra): si estaba en una
-        torre, libera su cupo y deja de atacar. Queda en tránsito, sin vértice (D36)."""
+        """Fab. Takes a soldier out of its place to travel (by helicopter or by ground): if it was in a
+        tower, it frees its place and stops attacking. It stays in transit, without vertex (D36)."""
         soldier = self.soldiers[soldier_id]
         if soldier.status == "tower":
             self.towers[soldier.location_id].remove_soldier(soldier_id)
@@ -931,9 +1035,9 @@ class Simulation:
         soldier.location_id = None
 
     def _reserve_seats(self, vertex_id, soldier_ids):
-        """Reserva en la torre vertex_id un cupo para cada soldado mientras haya cupos libres (F38)
-        y devuelve la lista de los que quedaron reservados. Un helipuerto no tiene límite (F37):
-        devuelve a todos sin reservar nada."""
+        """Fab. Reserves in the tower vertex_id one place for each soldier while there are free places (F38)
+        and returns the list of the ones that got a place. A helipad has no limit (F37):
+        it returns all of them without reserving anything."""
         if vertex_id not in self.towers:
             return list(soldier_ids)
 
@@ -947,9 +1051,9 @@ class Simulation:
         return reserved
 
     def _move_helicopters(self, seconds):
-        """Avanza 'seconds' segundos todos los vuelos en curso, en orden de id de helicóptero.
-        Cada vuelo va por tramos; al terminar un tramo, el tiempo que sobra se usa en el
-        siguiente (igual que el convoy, F31)."""
+        """Fab. Moves all the flights in progress 'seconds' seconds, in order of helicopter id.
+        Each flight goes by parts; when a part ends, the time that is left is used in the
+        next one (the same as the convoy, F31)."""
         helicopter_ids = list(self.flights.keys())
         helicopter_ids.sort()
 
@@ -963,23 +1067,24 @@ class Simulation:
                 end = self.elevated_graph.get_vertex(flight["to"])
                 time_left = helicopter.duration(start, end) - flight["progress"]
 
-                if remaining + EPSILON < time_left:  # no alcanza a terminar el tramo
+                if remaining + EPSILON < time_left:  # it can not finish this part in this step
                     flight["progress"] = flight["progress"] + remaining
                     break
 
-                remaining = remaining - time_left
+                remaining = remaining - time_left # it finishes the part and keeps the time that is left
                 helicopter.location_id = flight["to"]
                 flight["progress"] = 0.0
                 self._helicopter_arrived(helicopter_id)
 
     def _helicopter_arrived(self, helicopter_id):
-        """Decide qué hace el helicóptero al terminar un tramo, según la fase del vuelo:
-        - to_pickup: ya recogió (los soldados subieron al autorizar); sigue al destino.
-        - to_destination / distributing: baja a los que tenían cupo ahí y reparte el resto (F38).
-        - returning: llegó a su helipuerto final (o a la base si no hay helipuertos); los que no
-          cupieron caminan a la base, o el helicóptero los lleva volando si no hay camino a pie.
-        - to_base: dejó en la base a los que no podían caminar; va al helipuerto más cercano a la base.
-        Todo es un solo uso; queda libre al llegar a su helipuerto final (modifica F41)."""
+        """Fab (changed by Valery for the helipads, D119-D121). Decides what the helicopter does when it
+        finishes a part of the flight, by the phase of the flight:
+        - to_pickup: it already picked them up (the soldiers got on when the flight was ordered); it goes on to the destination.
+        - to_destination / distributing: it drops the ones that had a place there and shares out the rest (F38).
+        - returning: it got to its final helipad (or to the base if there are no helipads); the ones that did not
+          fit walk to the base, or the helicopter flies them there if there is no path on foot.
+        - to_base: it left at the base the ones that could not walk; it goes to the helipad closest to the base.
+        Everything is only one use; it becomes free when it gets to its final helipad (changes F41)."""
         flight = self.flights[helicopter_id]
         here = self.helicopters[helicopter_id].location_id
 
@@ -1000,11 +1105,11 @@ class Simulation:
         self._drop_soldiers(flight, here)
 
         next_tower = None
-        if len(flight["soldiers"]) > 0:
+        if len(flight["soldiers"]) > 0: # there are soldiers left on board: look for another tower with space
             next_tower = self._nearest_tower_with_space(here)
 
         flight["from"] = here
-        if next_tower is None:  # ya no lleva a nadie o no caben en ninguna torre: va a su helipuerto
+        if next_tower is None:  # nobody on board, or they do not fit in any tower: it goes to its helipad
             vertex = self.elevated_graph.get_vertex(here)
             home = self.nearest_helipad(vertex.x, vertex.y)
             if home is None:
@@ -1012,7 +1117,7 @@ class Simulation:
             flight["phase"] = "returning"
             flight["to"] = home
             flight["reserved"] = []
-            if home == here:  # ya está en su helipuerto final
+            if home == here:  # it is already at its final helipad
                 self._finish_return(helicopter_id, here)
         else:
             flight["phase"] = "distributing"
@@ -1020,9 +1125,9 @@ class Simulation:
             flight["reserved"] = self._reserve_seats(next_tower, flight["soldiers"])
 
     def _drop_soldiers(self, flight, vertex_id):
-        """Baja en vertex_id a los soldados que tenían cupo ahí. En una torre usan su reserva y
-        quedan presentes (atacan desde el paso siguiente, F22). En un helipuerto bajan todos y
-        quedan con estado "helipad" (F36)."""
+        """Fab. Drops at vertex_id the soldiers that had a place there. In a tower they use their reserved place and
+        become present (they attack from the next step, F22). At a helipad all of them get off and
+        stay with status "helipad" (F36)."""
         is_tower = vertex_id in self.towers
         for soldier_id in flight["reserved"]:
             if is_tower:
@@ -1034,8 +1139,8 @@ class Simulation:
             flight["soldiers"].remove(soldier_id)
 
     def _nearest_tower_with_space(self, vertex_id):
-        """Busca la torre con cupos libres más cercana (en línea recta) a vertex_id, sin contar
-        vertex_id. Empate de distancia: menor id (PDF, sección 9). None si no hay ninguna."""
+        """Fab. Looks for the tower with free places closest (in a straight line) to vertex_id, without counting
+        vertex_id. If the distance ties: the smaller id (PDF, section 9). None if there is none."""
         here = self.elevated_graph.get_vertex(vertex_id)
         best = None
         best_key = None
@@ -1046,7 +1151,7 @@ class Simulation:
             vertex = self.elevated_graph.get_vertex(tower.vertex_id)
             dx = vertex.x - here.x
             dy = vertex.y - here.y
-            key = (math.sqrt(dx * dx + dy * dy), tower.vertex_id)  # distancia y, si empatan, id
+            key = (math.sqrt(dx * dx + dy * dy), tower.vertex_id)  # distance and, if they tie, the id
             if best_key is None or key < best_key:
                 best = tower.vertex_id
                 best_key = key
@@ -1054,16 +1159,16 @@ class Simulation:
         return best
 
     def _finish_return(self, helicopter_id, here):
-        """Llegó a su helipuerto final. Si lleva soldados que no cupieron, bajan y caminan a la base
-        (un traslado a pie por soldado). Si no hay camino a pie, siguen a bordo y el helicóptero los
-        lleva a la base (fase to_base). En la base (sin helipuertos) bajan ahí, como antes."""
+        """Valery (D120). It got to its final helipad. If it has soldiers that did not fit, they get off and walk
+        to the base (one trip on foot per soldier). If there is no path on foot, they stay on board and the
+        helicopter takes them to the base (phase to_base). At the base (without helipads) they get off there."""
         flight = self.flights[helicopter_id]
         base_id = self.elevated_graph.base_id
 
         if len(flight["soldiers"]) > 0 and here != base_id:
             try:
                 vertices, edges = self._ground_route(here, base_id, walk_weight)
-            except NotFoundError:
+            except NotFoundError: # no path on foot from here to the base: fly them
                 flight["phase"] = "to_base"
                 flight["from"] = here
                 flight["to"] = base_id
@@ -1076,7 +1181,8 @@ class Simulation:
         self._end_flight(helicopter_id)
 
     def _end_flight_at_base(self, helicopter_id):
-        """Dejó en la base a los que no podían caminar; ahora va vacío al helipuerto más cercano a la base."""
+        """Valery (D120). It left at the base the ones that could not walk; now it goes empty to the helipad
+        closest to the base."""
         flight = self.flights[helicopter_id]
         base_id = self.elevated_graph.base_id
 
@@ -1087,7 +1193,7 @@ class Simulation:
         flight["soldiers"] = []
 
         home = self._helicopter_home()
-        if home == base_id:
+        if home == base_id: # there are no helipads: the flight ends here
             self._end_flight(helicopter_id)
             return
         flight["phase"] = "returning"
@@ -1095,9 +1201,9 @@ class Simulation:
         flight["to"] = home
 
     def _end_flight(self, helicopter_id):
-        """Termina la operación donde está el helicóptero: si quedan soldados a bordo (solo pasa en la
-        base, sin helipuertos) bajan en la base; se gasta el dinero reservado y el helicóptero queda
-        disponible otra vez (F41, modificada: ya no siempre termina en la base)."""
+        """Fab. Ends the flight where the helicopter is: if there are soldiers left on board (it only happens at the
+        base, without helipads) they get off at the base; the reserved money is spent and the helicopter is
+        free again (F41, changed: it does not always end at the base anymore)."""
         flight = self.flights[helicopter_id]
         base_id = self.elevated_graph.base_id
 
@@ -1110,51 +1216,54 @@ class Simulation:
         self.helicopters[helicopter_id].available = True
         del self.flights[helicopter_id]
 
-    # --- Traslados terrestres (tarea 7) ---
+    # --- Fab: ground trips (task 7) ---
 
     def send_on_foot(self, soldier_id, destination_id):
-        """Manda a UN soldado a pie desde donde está hasta destination_id (PDF, sección 7).
-        Devuelve el id del traslado (trip_1, trip_2...). Si algo falla, lanza el error y nada cambia."""
+        """Fab. Sends ONE soldier on foot from where it is to destination_id (PDF, section 7).
+        Returns the id of the trip (trip_1, trip_2...). If something fails, it raises the error and nothing changes.
+        Front: the "send on foot" order calls this."""
         return self._send_by_ground([soldier_id], "foot", destination_id)
 
     def send_by_motorcycle(self, soldier_ids, destination_id):
-        """Manda a uno o dos soldados juntos en moto (lista de ids) hasta destination_id.
-        Los dos deben estar en el mismo lugar. Devuelve el id del traslado."""
+        """Fab. Sends one or two soldiers together by motorcycle (list of ids) to destination_id.
+        Both must be in the same place. Returns the id of the trip.
+        Front: the "send by motorcycle" order calls this."""
         if not isinstance(soldier_ids, (list, tuple)):
             raise InvalidDataError(soldier_ids)
         return self._send_by_ground(list(soldier_ids), "moto", destination_id)
 
     def get_soldier_position(self, soldier_id):
-        """Lectura para el front: (x, y) del soldado ahora mismo. Si va por tierra, un punto en línea
-        recta dentro del camino que recorre; si va en helicóptero, la posición del helicóptero;
-        si está quieto, la de su vértice. NotFoundError si el soldado no existe."""
+        """Fab. Returns (x, y) of the soldier right now. If it goes by ground, a point on the straight line
+        inside the path it is crossing; if it goes by helicopter, the position of the helicopter;
+        if it is not moving, the position of its vertex. NotFoundError if the soldier does not exist.
+        Front: to draw each soldier in every frame."""
         if soldier_id not in self.soldiers:
             raise NotFoundError(soldier_id)
 
-        for trip in self.trips.values():
+        for trip in self.trips.values(): # is it in a ground trip?
             if soldier_id in trip["soldiers"]:
-                if trip["index"] == len(trip["edges"]):  # detenido esperando en un vértice (F55)
+                if trip["index"] == len(trip["edges"]):  # stopped, waiting at a vertex (F55)
                     vertex = self.elevated_graph.get_vertex(trip["vertices"][trip["index"]])
                     return vertex.x, vertex.y
                 start = self.elevated_graph.get_vertex(trip["vertices"][trip["index"]])
                 end = self.elevated_graph.get_vertex(trip["vertices"][trip["index"] + 1])
                 edge = self.elevated_graph.get_edge(trip["edges"][trip["index"]])
-                fraction = trip["progress"] / self._ground_time(edge, trip["mode"])
+                fraction = trip["progress"] / self._ground_time(edge, trip["mode"]) # part of the edge already crossed
                 return start.x + (end.x - start.x) * fraction, start.y + (end.y - start.y) * fraction
 
-        for helicopter_id in self.flights:
+        for helicopter_id in self.flights: # is it flying?
             if soldier_id in self.flights[helicopter_id]["soldiers"]:
                 return self.get_helicopter_position(helicopter_id)
 
-        vertex = self.elevated_graph.get_vertex(self.soldiers[soldier_id].location_id)
+        vertex = self.elevated_graph.get_vertex(self.soldiers[soldier_id].location_id) # it is not moving
         return vertex.x, vertex.y
 
     def _send_by_ground(self, soldier_ids, mode, destination_id):
-        """Hace todo el trabajo de send_on_foot y send_by_motorcycle (F44).
-        1) Revisa: partida en juego, cantidad (a pie 1, en moto 1 o 2, sin repetidos), soldados libres
-           en un mismo lugar (el origen), destino válido (base, torre o helipuerto, distinto del origen),
-           ruta con dijkstra + path usando el peso del medio (F46) y cupo en la torre destino (F47).
-        2) Si todo está bien: saca a los soldados de su lugar, reserva los cupos y crea el traslado."""
+        """Fab. Does all the work of send_on_foot and send_by_motorcycle (F44).
+        1) Checks: game in progress, number of soldiers (on foot 1, by motorcycle 1 or 2, no repeated ones), free soldiers
+           in the same place (the origin), valid destination (base, tower or helipad, not the origin),
+           route with dijkstra + path using the weight of the transport (F46), and places in the destination tower (F47).
+        2) If everything is fine: takes the soldiers out of their place, reserves the places and creates the trip."""
         if self.elevated_graph is None:
             raise InvalidOperationError("scenario")
 
@@ -1167,9 +1276,9 @@ class Simulation:
         else:
             transport = Motorcycle()
             weight = moto_weight
-        transport.check_load(len(soldier_ids))  # InvalidDataError: a pie 1, en moto 1 o 2
+        transport.check_load(len(soldier_ids))  # InvalidDataError: on foot 1, by motorcycle 1 or 2
         if len(set(soldier_ids)) != len(soldier_ids):
-            raise InvalidDataError(len(soldier_ids))  # soldados repetidos
+            raise InvalidDataError(len(soldier_ids))  # repeated soldiers
 
         origin_id = None
         for soldier_id in soldier_ids:
@@ -1177,13 +1286,13 @@ class Simulation:
                 raise NotFoundError(soldier_id)
             soldier = self.soldiers[soldier_id]
             if soldier.status not in ("base", "tower", "helipad"):
-                raise InvalidOperationError(soldier_id)  # va en camino o está reconstruyendo
+                raise InvalidOperationError(soldier_id)  # it is on the way or rebuilding a bridge
             if origin_id is None:
                 origin_id = soldier.location_id
             elif soldier.location_id != origin_id:
-                raise InvalidOperationError(soldier_id)  # en moto deben salir del mismo lugar
+                raise InvalidOperationError(soldier_id)  # by motorcycle they must leave from the same place
 
-        destination = self.elevated_graph.get_vertex(destination_id)  # NotFoundError si no existe
+        destination = self.elevated_graph.get_vertex(destination_id)  # NotFoundError if it does not exist
         is_valid = destination_id in self.towers
         if destination.vertex_type == "base" or destination.vertex_type == "helipad":
             is_valid = True
@@ -1193,23 +1302,25 @@ class Simulation:
         vertices, edges = self._ground_route(origin_id, destination_id, weight)
 
         if destination_id in self.towers and self.towers[destination_id].free_slots() < len(soldier_ids):
-            raise InvalidOperationError(destination_id)  # la torre no tiene cupo para todos
+            raise InvalidOperationError(destination_id)  # the tower has no place for all of them
 
-        # --- todo está bien: desde aquí se cambia el estado ---
+        # --- everything is fine: from here the state changes ---
         return self._create_trip(soldier_ids, mode, vertices, edges, destination_id)
 
     def _ground_route(self, origin_id, destination_id, weight):
-        """Camino más corto por tierra con el peso del medio (F46): (vertices, edges).
-        NotFoundError(destination_id) si no hay camino o solo hay caminos que no permiten este medio."""
+        """Fab (taken out of _send_by_ground by Valery, D120). Shortest path by ground with the weight of the
+        transport (F46): returns (vertices, edges).
+        NotFoundError(destination_id) if there is no path, or if the only paths can not be used by this transport."""
         label = dijkstra(self.elevated_graph, origin_id, weight)
-        vertices, edges, cost = path(self.elevated_graph, label, destination_id, weight)  # NotFoundError sin camino
-        if cost == math.inf:
+        vertices, edges, cost = path(self.elevated_graph, label, destination_id, weight)  # NotFoundError without a path
+        if cost == math.inf: # the path uses an edge this transport can not use
             raise NotFoundError(destination_id)
         return vertices, edges
 
     def _create_trip(self, soldier_ids, mode, vertices, edges, destination_id):
-        """Crea el traslado ya revisado: saca a los soldados de su lugar, reserva los cupos y
-        devuelve el id del traslado. La usan _send_by_ground y el regreso a pie desde un helipuerto."""
+        """Fab (taken out of _send_by_ground by Valery, D120). Creates a trip that was already checked: takes the
+        soldiers out of their place, reserves the places and returns the id of the trip.
+        It is used by _send_by_ground and by the walk back to the base from a helipad."""
         for soldier_id in soldier_ids:
             self._board(soldier_id)
         self._reserve_seats(destination_id, soldier_ids)
@@ -1222,27 +1333,27 @@ class Simulation:
         trip_id = "trip_" + str(self.trip_counter)
         self.trips[trip_id] = {
             "soldiers": list(soldier_ids),
-            "mode": mode,               # "foot" o "moto"
-            "vertices": vertices,       # ids de los vértices del camino, en orden
-            "edges": edge_ids,          # ids de las aristas del camino, en orden
-            "index": 0,                 # posición de la arista que está recorriendo
-            "progress": 0.0,            # segundos dentro de esa arista
+            "mode": mode,               # "foot" or "moto"
+            "vertices": vertices,       # ids of the vertices of the path, in order
+            "edges": edge_ids,          # ids of the edges of the path, in order
+            "index": 0,                 # position of the edge it is crossing
+            "progress": 0.0,            # seconds inside that edge
             "destination": destination_id,
-            "stopped": False,           # True si se quedó sin ruta y espera en un vértice (F55)
+            "stopped": False,           # True if it has no route and waits at a vertex (F55)
         }
         return trip_id
 
     def _ground_time(self, edge, mode):
-        """Segundos que tarda un traslado en recorrer una arista según su medio: walk_time o moto_time."""
+        """Fab. Seconds a trip needs to cross an edge, by its transport: walk_time or moto_time."""
         if mode == "foot":
             return edge.walk_time
         return edge.moto_time
 
     def _move_trips(self, seconds):
-        """Avanza 'seconds' segundos todos los traslados terrestres, en orden de id. Van arista por
-        arista; el tiempo que sobra al terminar una se usa en la siguiente (como el convoy, F31).
-        Al terminar cada arista avisa a _on_edge_crossed; al terminar el camino, llegan (F48).
-        Un traslado detenido (sin ruta) se queda quieto en su vértice hasta que se le encuentre ruta (F55)."""
+        """Fab. Moves all the ground trips 'seconds' seconds, in order of id. They go edge by edge;
+        the time that is left when one edge ends is used in the next one (like the convoy, F31).
+        When each edge ends it tells _on_edge_crossed; when the path ends, they arrive (F48).
+        A stopped trip (without route) stays still at its vertex until a route is found for it (F55)."""
         trip_ids = list(self.trips.keys())
         trip_ids.sort()
 
@@ -1251,26 +1362,26 @@ class Simulation:
             while remaining > EPSILON and trip_id in self.trips:
                 trip = self.trips[trip_id]
                 if trip["index"] == len(trip["edges"]):
-                    break  # detenido en un vértice, esperando ruta
+                    break  # stopped at a vertex, waiting for a route
                 edge = self.elevated_graph.get_edge(trip["edges"][trip["index"]])
                 time_left = self._ground_time(edge, trip["mode"]) - trip["progress"]
 
-                if remaining + EPSILON < time_left:  # no alcanza a terminar la arista
+                if remaining + EPSILON < time_left:  # it can not finish the edge in this step
                     trip["progress"] = trip["progress"] + remaining
                     break
 
-                remaining = remaining - time_left
+                remaining = remaining - time_left # it finishes the edge and keeps the time that is left
                 trip["progress"] = 0.0
                 self._on_edge_crossed(trip, edge)
                 trip["index"] = trip["index"] + 1
-                if trip["index"] == len(trip["edges"]) and not trip["stopped"]:
+                if trip["index"] == len(trip["edges"]) and not trip["stopped"]: # it got to the end of the path
                     self._end_trip(trip_id)
 
     def _on_edge_crossed(self, trip, edge):
-        """Se llama cada vez que un traslado termina de recorrer una arista (PDF, sección 8).
-        Si es una moto y la arista es un puente habilitado, le resta 1 de resistencia (una vez por
-        moto, lleve 1 o 2 soldados). En 0 el puente se destruye. A pie no desgasta. Si el puente ya
-        estaba destruido (la moto había empezado a cruzar antes), no resta más: nunca baja de 0 (F51)."""
+        """Fab. Called every time a trip finishes crossing an edge (PDF, section 8).
+        If it is a motorcycle and the edge is an enabled bridge, it takes 1 of resistance (once per
+        motorcycle, with 1 or 2 soldiers). At 0 the bridge is destroyed. On foot it does not wear it. If the bridge
+        was already destroyed (the motorcycle started crossing before), it does not take more: never below 0 (F51)."""
         if trip["mode"] != "moto" or not edge.is_bridge or not edge.enabled:
             return
 
@@ -1279,8 +1390,8 @@ class Simulation:
             self._destroy_bridge(edge.id)
 
     def _end_trip(self, trip_id):
-        """Los soldados llegan a su destino (F48): en una torre quedan presentes (usan su reserva y
-        atacan desde el paso siguiente); en la base quedan "base"; en un helipuerto quedan "helipad"."""
+        """Fab. The soldiers get to their destination (F48): in a tower they become present (they use their reserved
+        place and attack from the next step); at the base they become "base"; at a helipad they become "helipad"."""
         trip = self.trips[trip_id]
         destination_id = trip["destination"]
 
@@ -1297,11 +1408,12 @@ class Simulation:
 
         del self.trips[trip_id]
 
-    # --- Puentes dinámicos (tarea 8) ---
+    # --- Fab: dynamic bridges (task 8) ---
 
     def get_rebuilds(self):
-        """Lectura para el front: puentes que se están reconstruyendo, ordenados por id. Cada uno es un
-        dict con "edge_id", "time_left" (segundos que faltan) y "soldiers" (ids de quienes reconstruyen)."""
+        """Fab. Returns the bridges that are being rebuilt, sorted by id. Each one is a dict with
+        "edge_id", "time_left" (seconds left) and "soldiers" (ids of the ones rebuilding).
+        Front: to show the rebuilding bridges and how long they need."""
         edge_ids = list(self.rebuilds.keys())
         edge_ids.sort()
         result = []
@@ -1312,12 +1424,14 @@ class Simulation:
         return result
 
     def get_rebuild_queue(self):
-        """Lectura para el front: ids de los puentes destruidos que esperan N soldados libres, en orden."""
+        """Fab. Returns the ids of the destroyed bridges that wait for N free soldiers, in order.
+        Front: to show which bridges are waiting to be rebuilt."""
         return list(self.rebuild_queue)
 
     def get_stopped_soldiers(self):
-        """Lectura para el front: lista de tuplas (soldier_id, vertex_id) de los soldados detenidos por
-        falta de ruta y el vértice donde esperan (o donde van a esperar al terminar su tramo actual)."""
+        """Fab. Returns a list of tuples (soldier_id, vertex_id) of the soldiers stopped because they have no route,
+        and the vertex where they wait (or where they will wait when they finish the edge they are crossing).
+        Front: to show which soldiers are stuck."""
         result = []
         for trip in self.trips.values():
             if trip["stopped"]:
@@ -1327,36 +1441,36 @@ class Simulation:
         return result
 
     def _destroy_bridge(self, edge_id):
-        """Destruye un puente (F51): queda deshabilitado (deja de usarse en las búsquedas, D11), entra a la
-        cola de reconstrucción (F53) y los traslados que lo iban a usar recalculan su ruta (F55)."""
+        """Fab. Destroys a bridge (F51): it is disabled (the searches stop using it, D11), it goes into the
+        rebuild queue (F53) and the trips that were going to use it calculate their route again (F55)."""
         self.elevated_graph.disable_edge(edge_id)
         self.rebuild_queue.append(edge_id)
         self._reroute_blocked_trips()
 
     def _reroute_blocked_trips(self):
-        """Busca los traslados cuyo camino PENDIENTE usa una arista deshabilitada (la que recorren ahora ya
-        "entró" y la terminan) y les recalcula la ruta desde el siguiente vértice (PDF, sección 7)."""
+        """Fab. Looks for the trips whose PENDING path uses a disabled edge (the one they are crossing now
+        already "entered", so they finish it) and calculates their route again from the next vertex (PDF, section 7)."""
         trip_ids = list(self.trips.keys())
         trip_ids.sort()
 
         for trip_id in trip_ids:
             trip = self.trips[trip_id]
             blocked = False
-            for edge_id in trip["edges"][trip["index"] + 1:]:
+            for edge_id in trip["edges"][trip["index"] + 1:]: # only the edges after the current one
                 if not self.elevated_graph.get_edge(edge_id).enabled:
                     blocked = True
             if blocked:
                 self._reroute(trip)
 
     def _reroute(self, trip):
-        """Recalcula el resto del camino de un traslado desde su siguiente vértice hasta su destino, con
-        dijkstra + path y el peso de su medio (F46). Si encuentra ruta, reemplaza lo que faltaba y el
-        traslado sigue (stopped = False). Si no, el camino termina en ese vértice y el traslado queda
-        detenido ahí (stopped = True), conservando su reserva en la torre destino (F55)."""
+        """Fab. Calculates again the rest of the path of a trip, from its next vertex to its destination, with
+        dijkstra + path and the weight of its transport (F46). If it finds a route, it replaces what was left and the
+        trip goes on (stopped = False). If not, the path ends at that vertex and the trip stays
+        stopped there (stopped = True), keeping its reserved place in the destination tower (F55)."""
         if trip["index"] < len(trip["edges"]):
-            keep = trip["index"] + 1   # termina la arista que está recorriendo
+            keep = trip["index"] + 1   # it finishes the edge it is crossing
         else:
-            keep = trip["index"]       # ya está quieto en el último vértice
+            keep = trip["index"]       # it is already still at the last vertex
         start_id = trip["vertices"][keep]
 
         if trip["mode"] == "foot":
@@ -1369,19 +1483,19 @@ class Simulation:
         label = dijkstra(self.elevated_graph, start_id, weight)
         if trip["destination"] in label:
             vertices, edges, cost = path(self.elevated_graph, label, trip["destination"], weight)
-            if cost != math.inf:
+            if cost != math.inf: # a route this transport can really use
                 new_vertices = vertices
                 new_edges = edges
 
-        kept_vertices = trip["vertices"][:keep + 1]
+        kept_vertices = trip["vertices"][:keep + 1] # the part already done stays the same
         kept_edges = trip["edges"][:keep]
-        if new_vertices is None:  # sin ruta: se detiene en start_id
+        if new_vertices is None:  # no route: it stops at start_id
             trip["vertices"] = kept_vertices
             trip["edges"] = kept_edges
             trip["stopped"] = True
             return
 
-        for vertex_id in new_vertices[1:]:
+        for vertex_id in new_vertices[1:]: # the new route is added after the part already done
             kept_vertices.append(vertex_id)
         for edge in new_edges:
             kept_edges.append(edge.id)
@@ -1390,8 +1504,8 @@ class Simulation:
         trip["stopped"] = False
 
     def _retry_stopped_trips(self):
-        """Cuando cambia la conectividad (se reconstruye un puente), los traslados detenidos vuelven a
-        buscar ruta desde donde están (PDF, sección 8). Si la encuentran, siguen (F56)."""
+        """Fab. When the connections change (a bridge is rebuilt), the stopped trips look for a route again
+        from where they are (PDF, section 8). If they find it, they go on (F56)."""
         trip_ids = list(self.trips.keys())
         trip_ids.sort()
         for trip_id in trip_ids:
@@ -1399,7 +1513,7 @@ class Simulation:
                 self._reroute(self.trips[trip_id])
 
     def _free_base_soldiers(self):
-        """Ids (ordenados) de los soldados libres en la base: estado "base" y ubicados en la base."""
+        """Fab. Returns the ids (sorted) of the free soldiers at the base: status "base" and located at the base."""
         result = []
         for soldier in self.soldiers.values():
             if soldier.status == "base" and soldier.location_id == self.elevated_graph.base_id:
@@ -1408,8 +1522,8 @@ class Simulation:
         return result
 
     def _advance_rebuilds(self, seconds):
-        """Avanza 'seconds' segundos las reconstrucciones en curso y termina las que llegan a 0.
-        Después intenta empezar las que esperan en la cola (F53, F54)."""
+        """Fab. Moves the rebuilds in progress 'seconds' seconds and finishes the ones that get to 0.
+        Then it tries to start the ones that wait in the queue (F53, F54)."""
         edge_ids = list(self.rebuilds.keys())
         edge_ids.sort()
         for edge_id in edge_ids:
@@ -1421,14 +1535,14 @@ class Simulation:
         self._start_queued_rebuilds()
 
     def _start_queued_rebuilds(self):
-        """Empieza, en orden de la cola, las reconstrucciones para las que haya N soldados libres en la
-        base (D34). Toma los N primeros por id; quedan en "rebuilding" sin moverse de la base. El tiempo
-        es rebuild_base_time / N y empieza a correr ahora, no cuando se destruyó el puente (F54)."""
+        """Fab. Starts, in the order of the queue, the rebuilds that have N free soldiers at the
+        base (D34). It takes the first N by id; they become "rebuilding" without leaving the base. The time
+        is rebuild_base_time / N and it starts now, not when the bridge was destroyed (F54)."""
         n = self.rebuild_soldiers
         while len(self.rebuild_queue) > 0:
             free = self._free_base_soldiers()
             if len(free) < n:
-                return  # el primero de la cola sigue esperando (F53)
+                return  # the first one of the queue keeps waiting (F53)
 
             edge_id = self.rebuild_queue.pop(0)
             chosen = free[:n]
@@ -1436,12 +1550,12 @@ class Simulation:
                 self.soldiers[soldier_id].status = "rebuilding"
             self.rebuilds[edge_id] = {
                 "soldiers": chosen,
-                "time_left": self.parameters["rebuild_base_time"] / n,
+                "time_left": self.parameters["rebuild_base_time"] / n, # more soldiers = faster
             }
 
     def _finish_rebuild(self, edge_id):
-        """Termina una reconstrucción: el puente recupera su resistencia máxima y vuelve a estar
-        habilitado, los soldados quedan libres en la base y los traslados detenidos reintentan (F56)."""
+        """Fab. Ends a rebuild: the bridge gets its max resistance back and is enabled again,
+        the soldiers are free at the base and the stopped trips try again (F56)."""
         edge = self.elevated_graph.get_edge(edge_id)
         edge.current_resistance = edge.max_resistance
         self.elevated_graph.enable_edge(edge_id)

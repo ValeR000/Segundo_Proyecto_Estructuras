@@ -1,95 +1,107 @@
-# Medios de transporte de los soldados: a pie, en moto y en helicóptero
+# Ways the soldiers can travel: on foot, by motorcycle and by helicopter
 
 import math
 from backend.errors import InvalidDataError, InvalidOperationError
 
 
-def _is_number(value): #se maman q este metodo este en todo lado ya no lo puse a parte
+def _is_number(value):
+    """Checks that the value is a real, finite number (not text, None, True/False, infinity or NaN).
+    It is copied in several files on purpose."""
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-class Transport:  # Clase padre: capacidad, costo y validación de cuántos soldados viajan
+class Transport:  # Parent class: capacity, cost and the check of how many soldiers travel
     def __init__(self, capacity, cost):
+        """Saves how many soldiers fit (capacity) and how much one trip costs."""
 
         self.capacity = capacity
         self.cost = cost
-        self.wears_bridges = False #la simulación puede preguntarle a cualquier transporte si desgasta puentes sin revisar qué clase es. Solo la moto lo cambia a True
+        self.wears_bridges = False # the simulation can ask any transport if it wears bridges without checking its class. Only the motorcycle changes it to True
 
     def check_load(self, amount):
-        """ revisa cuántos soldados van en el viaje.
-        Si es un entero entre 1 y la capacidad, no pasa nada.
-        Si es 0, si pasa de la capacidad o si no es un entero """
+        """Checks how many soldiers go in the trip.
+        If it is an integer between 1 and the capacity, nothing happens.
+        If it is 0, more than the capacity or not an integer, raises InvalidDataError(amount)."""
 
         if not isinstance(amount, int) or isinstance(amount, bool):
             raise InvalidDataError(amount)
-        
+
         if amount < 1 or amount > self.capacity:
             raise InvalidDataError(amount)
 
 
-class Foot(Transport):  # A pie: 1 soldado, gratis, usa el walk_time de la arista
+class Foot(Transport):  # On foot: 1 soldier, free, uses the walk_time of the edge
     def __init__(self):
-        super().__init__(1, 0) #Capacidad 1, costo 0
+        """On foot: capacity 1 and cost 0."""
+        super().__init__(1, 0) # capacity 1, cost 0
 
     def duration(self, edge):
-        if edge.walk_time is None: #Si la arista no permite ir a pie (walk_time en None) lanza error
+        """Returns the seconds needed to cross the edge on foot (its walk_time).
+        If the edge can not be walked (walk_time is None), raises InvalidOperationError."""
+        if edge.walk_time is None: # the edge is only for motorcycles: error
             raise InvalidOperationError(edge.id)
-        
-        return edge.walk_time #devuelve el walk_time de la arista
+
+        return edge.walk_time
 
 
-class Motorcycle(Transport):  # En moto: 2 soldados, gratis, usa el moto_time y desgasta los puentes.
+class Motorcycle(Transport):  # By motorcycle: 2 soldiers, free, uses moto_time and wears the bridges
     def __init__(self):
-        super().__init__(2, 0) #Capacidad 2, costo 0
+        """By motorcycle: capacity 2, cost 0, and it wears the bridges it crosses."""
+        super().__init__(2, 0) # capacity 2, cost 0
         self.wears_bridges = True
 
-    def duration(self, edge): #todo igual que lo de foot pero con moto time
+    def duration(self, edge):
+        """Returns the seconds needed to cross the edge by motorcycle (its moto_time).
+        Same as Foot, but with moto_time."""
 
         if edge.moto_time is None:
             raise InvalidOperationError(edge.id)
-        
+
         return edge.moto_time
 
 
-class Helicopter(Transport):  # Helicóptero: 4 soldados, vuela directo entre vértices y tiene usos limitados.
+class Helicopter(Transport):  # Helicopter: 4 soldiers, flies straight between vertices and has limited uses
     def __init__(self, id, cost, speed, max_uses, location_id):
 
-        """el costo debe ser un número ≥ 0;
-        la velocidad, un número > 0;
-        los usos máximos, un entero ≥ 1.
-        Si algo falla, lanza InvalidDataError con el id y el helicóptero no se crea."""
+        """Creates a helicopter.
+        The cost must be a number >= 0, the speed a number > 0 and max_uses an integer >= 1.
+        If something is wrong, raises InvalidDataError with the id and the helicopter is not created.
+        Front: location_id is where it is parked; uses and max_uses show how many flights are left."""
 
         if not _is_number(cost) or cost < 0:
             raise InvalidDataError(id)
-        
+
         if not _is_number(speed) or speed <= 0:
             raise InvalidDataError(id)
-        
+
         if not isinstance(max_uses, int) or isinstance(max_uses, bool) or max_uses < 1:
             raise InvalidDataError(id)
 
-        super().__init__(4, cost) #capacidad 4
+        super().__init__(4, cost) # capacity 4
         self.id = id
         self.speed = speed
         self.max_uses = max_uses
-        self.uses = 0
-        self.available = True
+        self.uses = 0 # flights already made
+        self.available = True # False while it is flying
         self.location_id = location_id
 
     def duration(self, origin_vertex, destination_vertex):
-        """recibe dos vértices y calcula la distancia en línea recta entre sus coordenadas x, y, dividida entre la velocidad. 
-        No usa aristas porque vuela directo."""
+        """Receives two vertices and returns the seconds of the flight: the straight-line distance
+        between their x, y coordinates, divided by the speed.
+        It does not use edges because it flies straight."""
 
         dx = destination_vertex.x - origin_vertex.x
         dy = destination_vertex.y - origin_vertex.y
-        distance = math.sqrt(dx * dx + dy * dy) #Distancia euclidiana
-         
+        distance = math.sqrt(dx * dx + dy * dy) # straight-line (Euclidean) distance in 2D
+
         return distance / self.speed
 
-    def can_fly(self): #es true si  esta disponible y le quedan usos
+    def can_fly(self):
+        """Returns True if it is free (not flying) and it still has uses left."""
         return self.available and self.uses < self.max_uses
 
-    def use(self): #suma un uso. Si no puede volar (sin usos o no disponible), lanza error
+    def use(self):
+        """Adds one use. If it can not fly (no uses left or busy), raises InvalidOperationError."""
         if not self.can_fly():
             raise InvalidOperationError(self.id)
         self.uses = self.uses + 1

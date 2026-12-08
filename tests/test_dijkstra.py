@@ -1,4 +1,4 @@
-# Pruebas de Dijkstra, path y la verificación entrada -> salida de load_scenario (Partes 7.1 y 7.2)
+# Tests of Dijkstra, path and the check entrance -> exit of load_scenario (Parts 7.1 and 7.2)
 
 import unittest
 
@@ -12,12 +12,12 @@ from backend.simulation.simulation import Simulation
 
 
 def convoy_weight(edge):
-    """Peso sin peligro (no hay torres en estas pruebas): solo t(e)."""
+    """Weight without danger (there are no towers in these tests): only t(e)."""
     return edge.travel_time()
 
 
 def build_maze():
-    """GM con dos rutas: IN-A-OUT cuesta 2 + 2 = 4 y IN-B-OUT cuesta 3 + 3 = 6."""
+    """Small GM with two routes: IN-A-OUT costs 2 + 2 = 4 and IN-B-OUT costs 3 + 3 = 6."""
     maze = MazeGraph()
     maze.add_vertex(Vertex("IN", 0, 0, "entrance"))
     maze.add_vertex(Vertex("A", 5, 5))
@@ -31,7 +31,8 @@ def build_maze():
 
 
 def build_scenario_data(isolated_exit):
-    """Escenario como el del esquema JSON; con isolated_exit la salida no tiene corredores."""
+    """Scenario like the one of the JSON schema; with isolated_exit the exit has no corridors.
+    Other test files use it too."""
     maze_edges = [{"id": "c1", "a": "IN", "b": "M", "length": 5, "speed": 1}]
     if not isolated_exit:
         maze_edges.append({"id": "c2", "a": "M", "b": "OUT", "length": 5, "speed": 2})
@@ -63,9 +64,10 @@ def build_scenario_data(isolated_exit):
     }
 
 
-class TestDijkstra(unittest.TestCase):  # Camino de menor costo en GM (Parte 7.1)
+class TestDijkstra(unittest.TestCase):  # Cheapest path in GM (Part 7.1)
 
     def test_with_path(self):
+        """It finds the cheapest route IN-A-OUT (cost 4) and path gives it in order."""
         maze = build_maze()
         label = dijkstra(maze, "IN", convoy_weight)
         vertices, edges, cost = path(maze, label, "OUT", convoy_weight)
@@ -79,6 +81,7 @@ class TestDijkstra(unittest.TestCase):  # Camino de menor costo en GM (Parte 7.1
         self.assertEqual(cost, 4)
 
     def test_isolated_exit(self):
+        """If no corridor reaches the exit, the exit is not in the label and path raises NotFoundError."""
         maze = MazeGraph()
         maze.add_vertex(Vertex("IN", 0, 0, "entrance"))
         maze.add_vertex(Vertex("A", 5, 0))
@@ -92,6 +95,7 @@ class TestDijkstra(unittest.TestCase):  # Camino de menor costo en GM (Parte 7.1
             path(maze, label, "OUT", convoy_weight)
 
     def test_two_routes_change_when_closed(self):
+        """If the corridor c2 is closed, the cheapest route changes to IN-B-OUT (cost 6)."""
         maze = build_maze()
         maze.disable_edge("c2")
         label = dijkstra(maze, "IN", convoy_weight)
@@ -101,9 +105,10 @@ class TestDijkstra(unittest.TestCase):  # Camino de menor costo en GM (Parte 7.1
         self.assertEqual(cost, 6)
 
 
-class TestLoadScenarioRoute(unittest.TestCase):  # Verificación entrada -> salida al cargar (Parte 7.2)
+class TestLoadScenarioRoute(unittest.TestCase):  # Check entrance -> exit when the scenario is loaded (Part 7.2)
 
     def test_load_with_path(self):
+        """Loading a scenario saves the first route of the convoy with its cost."""
         game = Simulation()
         game.load_scenario(build_scenario_data(False))
         vertices, edges, cost = game.get_convoy_route()
@@ -112,6 +117,7 @@ class TestLoadScenarioRoute(unittest.TestCase):  # Verificación entrada -> sali
         self.assertEqual(cost, 5 / 1 + 5 / 2)
 
     def test_load_without_path_keeps_previous(self):
+        """A scenario without path to the exit is rejected and the previous scenario stays the same."""
         game = Simulation()
         game.load_scenario(build_scenario_data(False))
         previous_maze = game.maze_graph
