@@ -118,8 +118,13 @@ def handle_visor_navigation(event, visor, world_span):
     if event.type != pygame.KEYDOWN:
         return
     if event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
-        if visor.region.width * 2 <= world_span and visor.region.height * 2 <= world_span:
-            visor.scale_by_at(2)
+        scale_factor = min(
+            2.0,
+            world_span / visor.region.width,
+            world_span / visor.region.height,
+        )
+        if scale_factor > 1:
+            visor.scale_by_at(scale_factor)
     elif event.key in (pygame.K_PLUS, pygame.K_KP_PLUS, pygame.K_EQUALS):
         if visor.region.width > 50 and visor.region.height > 50:
             visor.scale_by_at(0.5)

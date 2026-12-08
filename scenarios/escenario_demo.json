@@ -2,7 +2,7 @@
   "elevated_graph": {
     "vertices": [
       {
-        "id": "B",
+        "id": "1",
         "x": 160,
         "y": 820,
         "vertex_type": "base",
@@ -10,7 +10,7 @@
         "height": null
       },
       {
-        "id": "T1",
+        "id": "2",
         "x": 280,
         "y": 540,
         "vertex_type": "tower_candidate",
@@ -18,7 +18,7 @@
         "height": 20
       },
       {
-        "id": "T2",
+        "id": "3",
         "x": 540,
         "y": 440,
         "vertex_type": "tower_candidate",
@@ -26,7 +26,7 @@
         "height": 25
       },
       {
-        "id": "T3",
+        "id": "4",
         "x": 760,
         "y": 300,
         "vertex_type": "tower_candidate",
@@ -34,7 +34,7 @@
         "height": 20
       },
       {
-        "id": "H1",
+        "id": "5",
         "x": 780,
         "y": 760,
         "vertex_type": "helipad",
@@ -42,7 +42,7 @@
         "height": null
       },
       {
-        "id": "N1",
+        "id": "6",
         "x": 420,
         "y": 700,
         "vertex_type": "transit",
@@ -53,8 +53,8 @@
     "edges": [
       {
         "id": "e1",
-        "a": "B",
-        "b": "T1",
+        "a": "1",
+        "b": "2",
         "walk_time": 4,
         "moto_time": 2,
         "is_bridge": false,
@@ -62,8 +62,8 @@
       },
       {
         "id": "e2",
-        "a": "B",
-        "b": "N1",
+        "a": "1",
+        "b": "6",
         "walk_time": 3,
         "moto_time": 1.5,
         "is_bridge": false,
@@ -71,8 +71,8 @@
       },
       {
         "id": "e3",
-        "a": "N1",
-        "b": "T2",
+        "a": "6",
+        "b": "3",
         "walk_time": 4,
         "moto_time": 2,
         "is_bridge": true,
@@ -80,8 +80,8 @@
       },
       {
         "id": "e4",
-        "a": "T1",
-        "b": "T2",
+        "a": "2",
+        "b": "3",
         "walk_time": 5,
         "moto_time": 2.5,
         "is_bridge": false,
@@ -89,8 +89,8 @@
       },
       {
         "id": "e5",
-        "a": "T2",
-        "b": "T3",
+        "a": "3",
+        "b": "4",
         "walk_time": 4,
         "moto_time": 2,
         "is_bridge": true,
@@ -98,8 +98,8 @@
       },
       {
         "id": "e6",
-        "a": "N1",
-        "b": "H1",
+        "a": "6",
+        "b": "5",
         "walk_time": 5,
         "moto_time": 2.5,
         "is_bridge": false,
@@ -107,8 +107,8 @@
       },
       {
         "id": "e7",
-        "a": "H1",
-        "b": "T3",
+        "a": "5",
+        "b": "4",
         "walk_time": 6,
         "moto_time": null,
         "is_bridge": false,
@@ -119,31 +119,31 @@
   "maze_graph": {
     "vertices": [
       {
-        "id": "IN",
+        "id": "1",
         "x": 100,
         "y": 440,
         "vertex_type": "entrance"
       },
       {
-        "id": "M1",
+        "id": "2",
         "x": 360,
         "y": 420,
         "vertex_type": null
       },
       {
-        "id": "M2",
+        "id": "3",
         "x": 520,
         "y": 280,
         "vertex_type": null
       },
       {
-        "id": "M3",
+        "id": "4",
         "x": 640,
         "y": 540,
         "vertex_type": null
       },
       {
-        "id": "OUT",
+        "id": "5",
         "x": 900,
         "y": 320,
         "vertex_type": "exit"
@@ -152,36 +152,36 @@
     "edges": [
       {
         "id": "c1",
-        "a": "IN",
-        "b": "M1",
+        "a": "1",
+        "b": "2",
         "length": 260,
         "speed": 20
       },
       {
         "id": "c2",
-        "a": "M1",
-        "b": "M2",
+        "a": "2",
+        "b": "3",
         "length": 210,
         "speed": 18
       },
       {
         "id": "c3",
-        "a": "M1",
-        "b": "M3",
+        "a": "2",
+        "b": "4",
         "length": 300,
         "speed": 22
       },
       {
         "id": "c4",
-        "a": "M2",
-        "b": "OUT",
+        "a": "3",
+        "b": "5",
         "length": 380,
         "speed": 20
       },
       {
         "id": "c5",
-        "a": "M3",
-        "b": "OUT",
+        "a": "4",
+        "b": "5",
         "length": 340,
         "speed": 24
       }

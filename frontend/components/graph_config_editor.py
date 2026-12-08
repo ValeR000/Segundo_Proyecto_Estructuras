@@ -9,10 +9,11 @@ from backend.graphs.EG import ElevatedGraph
 from backend.graphs.MG import MazeGraph
 from backend.graphs.edge import Edge
 from backend.graphs.vertex import Vertex
+from backend.simulation.simulation import Simulation
 from components.graph_config_panel import GraphConfigPanel
 from rendering.edge import draw_edge_preview, draw_edges, get_edge_at_position
 from rendering.vertex import draw_sprite_vertices, draw_tower_radii
-from sprites import VertexSpriteGroup
+from sprites import VertexSprite, VertexSpriteGroup
 from utils.file_dialogs import ask_open_json_path, ask_save_json_path
 from utils.scenario_io import (
     SCENARIOS_DIR,
@@ -90,6 +91,7 @@ class GraphConfigEditor:
         self.selected_vertex = None
         self.selected_edge = None
         self.edge_start_vertex = None
+        self.preview_vertex_sprite = None
         self.current_mode = None
         self.status_message = ""
         self.panel = GraphConfigPanel(screen, simulation_mode=simulation is not None)
@@ -101,6 +103,16 @@ class GraphConfigEditor:
     def _set_status(self, message, is_error=True):
         self.status_message = message
         self.status_is_error = is_error
+
+    def _validate_free_scenario(self):
+        if self.simulation is not None:
+            return
+        try:
+            Simulation().load_scenario(self.build_scenario_data())
+        except ProjectError as exc:
+            self._set_status(format_project_error(exc, context="load"))
+            return
+        self._set_status("Escenario valido.", is_error=False)
 
     def handle_event(self, event, visor):
         input_was_active = self.input_active
@@ -300,6 +312,7 @@ class GraphConfigEditor:
         self.select_edge(None)
         self.panel.filename_input.text_input = Path(path).stem
         self._set_status(f"Cargado {Path(path).name}", is_error=False)
+        self._validate_free_scenario()
         return True
 
     def run_plan_defense(self):
@@ -366,66 +379,124 @@ class GraphConfigEditor:
                 draw_edge_preview(surface, visor, self.edge_start_vertex, mouse_position, "GM")
             draw_sprite_vertices(surface, visor, self.maze_sprites, mouse_position)
 
-    def _draw_simulation_overlays(self, surface, visor):
-        scale_factor = visor.get_scaling_factor()
-        ge_vertices = self.elevated_graph.vertices
-        ge_edges = self.elevated_graph.edges
-        gm_vertices = self.maze_graph.vertices
-        gm_edges = self.maze_graph.edges
+        self._draw_vertex_preview(surface, visor, mouse_position)
 
-        route = self.simulation.get_convoy_route()
-        if route is not None and not self.simulation.route_outdated:
-            _, route_edges, _ = route
-            for edge in route_edges:
-                if edge.a in gm_vertices and edge.b in gm_vertices:
+    def _draw_vertex_preview(self, surface, visor, mouse_position):
+        if self.current_mode != "place_vertex":
+            return
+        if not visor.screen_pos_in_active_area(mouse_position):
+            return
+
+        if self._active_sprites().get_vertex_at_position(visor, mouse_position) is not None:
+            return
+
+        graph = self._active_graph()
+        world_position = visor.screen_to_world(mouse_position)
+        x = round(float(world_position[0]), 1)
+        y = round(float(world_position[1]), 1)
+        vertex_id = self._next_vertex_id(graph)
+
+        if self.active_graph == "GE":
+            x = max(0.0, x)
+            vertex_type = "transit"
+            color = "#464069"
+        else:
+            vertex_type = None
+            color = "#A55A2A"
+
+        sprite = self.preview_vertex_sprite
+        if (
+            sprite is None
+            or sprite.vertex.id != vertex_id
+            or sprite.vertex.vertex_type != vertex_type
+            or sprite.color != color
+        ):
+            self.preview_vertex_sprite = VertexSprite(
+                Vertex(vertex_id, x, y, vertex_type),
+                color,
+            )
+            sprite = self.preview_vertex_sprite
+        else:
+            sprite.vertex.x = x
+            sprite.vertex.y = y
+
+        sprite.update(visor, mouse_position)
+        sprite.image.set_alpha(128)
+
+        previous_clip = surface.get_clip()
+        active_area = visor.get_active_screen_area()
+        surface.set_clip(previous_clip.clip(active_area))
+        try:
+            surface.blit(sprite.image, sprite.rect)
+        finally:
+            surface.set_clip(previous_clip)
+
+    def _draw_simulation_overlays(self, surface, visor):
+        previous_clip = surface.get_clip()
+        active_area = visor.get_active_screen_area()
+        surface.set_clip(previous_clip.clip(active_area))
+        try:
+            scale_factor = visor.get_scaling_factor()
+            ge_vertices = self.elevated_graph.vertices
+            ge_edges = self.elevated_graph.edges
+            gm_vertices = self.maze_graph.vertices
+            gm_edges = self.maze_graph.edges
+
+            route = self.simulation.get_convoy_route()
+            if route is not None and not self.simulation.route_outdated:
+                _, route_edges, _ = route
+                for edge in route_edges:
+                    if edge.a in gm_vertices and edge.b in gm_vertices:
+                        va, vb = gm_vertices[edge.a], gm_vertices[edge.b]
+                        pygame.draw.line(
+                            surface,
+                            "#FF9800",
+                            visor.world_to_screen((va.x, va.y)),
+                            visor.world_to_screen((vb.x, vb.y)),
+                            max(2, round(6 * scale_factor)),
+                        )
+
+            proposal = self.simulation.get_proposal()
+            if proposal is None:
+                return
+
+            for edge_id in proposal["covered_edges"]:
+                edge = gm_edges.get(edge_id)
+                if edge is not None and edge.a in gm_vertices and edge.b in gm_vertices:
                     va, vb = gm_vertices[edge.a], gm_vertices[edge.b]
                     pygame.draw.line(
                         surface,
-                        "#FF9800",
+                        "#00E5FF",
                         visor.world_to_screen((va.x, va.y)),
                         visor.world_to_screen((vb.x, vb.y)),
-                        max(2, round(6 * scale_factor)),
+                        max(2, round(8 * scale_factor)),
                     )
 
-        proposal = self.simulation.get_proposal()
-        if proposal is None:
-            return
+            for edge_id in proposal["tree_edges"]:
+                edge = ge_edges.get(edge_id)
+                if edge is not None and edge.a in ge_vertices and edge.b in ge_vertices:
+                    va, vb = ge_vertices[edge.a], ge_vertices[edge.b]
+                    pygame.draw.line(
+                        surface,
+                        "#FFD54F",
+                        visor.world_to_screen((va.x, va.y)),
+                        visor.world_to_screen((vb.x, vb.y)),
+                        max(2, round(7 * scale_factor)),
+                    )
 
-        for edge_id in proposal["covered_edges"]:
-            edge = gm_edges.get(edge_id)
-            if edge is not None and edge.a in gm_vertices and edge.b in gm_vertices:
-                va, vb = gm_vertices[edge.a], gm_vertices[edge.b]
-                pygame.draw.line(
-                    surface,
-                    "#00E5FF",
-                    visor.world_to_screen((va.x, va.y)),
-                    visor.world_to_screen((vb.x, vb.y)),
-                    max(2, round(8 * scale_factor)),
-                )
-
-        for edge_id in proposal["tree_edges"]:
-            edge = ge_edges.get(edge_id)
-            if edge is not None and edge.a in ge_vertices and edge.b in ge_vertices:
-                va, vb = ge_vertices[edge.a], ge_vertices[edge.b]
-                pygame.draw.line(
-                    surface,
-                    "#FFD54F",
-                    visor.world_to_screen((va.x, va.y)),
-                    visor.world_to_screen((vb.x, vb.y)),
-                    max(2, round(7 * scale_factor)),
-                )
-
-        for tower_id in proposal["towers"]:
-            vertex = ge_vertices.get(tower_id)
-            if vertex is not None:
-                center = visor.world_to_screen((vertex.x, vertex.y))
-                pygame.draw.circle(
-                    surface,
-                    "#FFD54F",
-                    center,
-                    max(6, round(26 * scale_factor)),
-                    width=max(2, round(4 * scale_factor)),
-                )
+            for tower_id in proposal["towers"]:
+                vertex = ge_vertices.get(tower_id)
+                if vertex is not None:
+                    center = visor.world_to_screen((vertex.x, vertex.y))
+                    pygame.draw.circle(
+                        surface,
+                        "#FFD54F",
+                        center,
+                        max(6, round(26 * scale_factor)),
+                        width=max(2, round(4 * scale_factor)),
+                    )
+        finally:
+            surface.set_clip(previous_clip)
 
     def draw_panel(self, screen, mouse_position):
         self.panel.draw(
@@ -484,6 +555,7 @@ class GraphConfigEditor:
             self._set_status(format_project_error(exc, context="edit"))
             return
         self.select_vertex(None)
+        self._validate_free_scenario()
 
     def _handle_edge_click(self, position, visor):
         graph = self._active_graph()
@@ -558,6 +630,7 @@ class GraphConfigEditor:
             return
         self.edge_start_vertex = None
         self.select_edge(edge)
+        self._validate_free_scenario()
 
     def select_vertex(self, vertex):
         self.selected_edge = None
@@ -567,6 +640,8 @@ class GraphConfigEditor:
         self.panel.set_selected_vertex(vertex)
 
     def select_edge(self, edge):
+        if edge is not None:
+            self.current_mode = None
         self.selected_vertex = None
         self.selected_edge = edge
         self._set_status("")
@@ -596,6 +671,7 @@ class GraphConfigEditor:
         graph = self._active_graph()
         graph.remove_edge(edge_id)
         self.select_edge(None)
+        self._validate_free_scenario()
 
     def remove_selected_vertex(self):
         vertex = self.selected_vertex
@@ -626,6 +702,7 @@ class GraphConfigEditor:
             return
         self._active_sprites().sync_graph()
         self.select_vertex(None)
+        self._validate_free_scenario()
 
     def _edge_to_dict(self, edge, active_graph):
         if active_graph == "GE":
@@ -702,13 +779,31 @@ class GraphConfigEditor:
         try:
             add_v(new_data)
         except ProjectError as exc:
-            # Restore original vertex and edges
-            add_v(old_data)
+            restore_errors = []
+            try:
+                add_v(old_data)
+            except ProjectError as restore_exc:
+                restore_errors.append(
+                    f"No se pudo restaurar el vertice {vertex_id}: "
+                    f"{format_project_error(restore_exc, context='edit')}"
+                )
             for edge_data in incident_edges:
-                add_e(edge_data)
-            self._set_status(format_project_error(exc, context="edit"))
+                try:
+                    add_e(edge_data)
+                except ProjectError as restore_exc:
+                    restore_errors.append(
+                        f"No se pudo restaurar la arista {edge_data['id']}: "
+                        f"{format_project_error(restore_exc, context='edit')}"
+                    )
             self._active_sprites().sync_graph()
             self.select_vertex(self._active_graph().vertices.get(vertex_id))
+            message = format_project_error(exc, context="edit")
+            if restore_errors:
+                message = (
+                    f"{message} {'; '.join(restore_errors)} "
+                    "El grafo puede haber quedado incompleto."
+                )
+            self._set_status(message)
             return
 
         for edge_data in incident_edges:
@@ -767,6 +862,7 @@ class GraphConfigEditor:
         else:
             self.selected_vertex.watch_radius = None
             self.selected_vertex.height = None
+        self._validate_free_scenario()
 
     def update_candidate_values(self):
         vertex = self.selected_vertex
@@ -790,7 +886,7 @@ class GraphConfigEditor:
 
         vertex.watch_radius = values[0]
         vertex.height = values[1]
-        self._set_status("")
+        self._validate_free_scenario()
 
     def update_edge_values(self):
         edge = self.selected_edge
@@ -863,7 +959,7 @@ class GraphConfigEditor:
         else:
             edge.length = values["length"]
             edge.speed = values["speed"]
-        self._set_status("")
+        self._validate_free_scenario()
 
     def _active_graph(self):
         return self.elevated_graph if self.active_graph == "GE" else self.maze_graph
@@ -875,7 +971,7 @@ class GraphConfigEditor:
         vertex_id = 1
         while vertex_id in graph.vertices or str(vertex_id) in graph.vertices:
             vertex_id += 1
-        return vertex_id
+        return str(vertex_id)
 
     def _next_edge_id(self, graph):
         edge_id = 1

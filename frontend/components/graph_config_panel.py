@@ -5,9 +5,62 @@ import pygame
 
 from components.button import Button
 from components.input import Input
-from utils.ui_helpers import draw_wrapped_text, make_button, make_input
+from utils.ui_helpers import draw_wrapped_text, make_button, make_input, wrap_lines
 
 MEDIA_DIR = Path(__file__).resolve().parent.parent / "media"
+
+VERTEX_TYPE_TOOLTIPS = {
+    "base": (
+        "Base\n"
+        "- Hay exactamente una por escenario y no se puede quitar.\n"
+        "- Ahi aparecen los soldados comprados y los soldados iniciales del JSON.\n"
+        "- Los helicopteros empiezan ahi y vuelven ahi al terminar cada vuelo.\n"
+        "- De ahi salen los soldados que reconstruyen puentes, y ahi regresan.\n"
+        "- Prim arranca desde la base, y la distancia D_T(B,p) se mide desde ella.\n"
+        "- Puede ser destino de traslados a pie y en moto.\n"
+        "- Tiene sprite propio en el front."
+    ),
+    "tower_candidate": (
+        "Candidato a torre\n"
+        "- Es un lugar donde podria ir una torre.\n"
+        "- Tiene radio de vigilancia RV (watch_radius) y altura z (height).\n"
+        "- Solo se vuelve torre si lo elige la seleccion S(p) y esta dentro de la "
+        "componente de la base, alcanzable a pie.\n"
+        "- Ya convertido en torre:\n"
+        "  - admite hasta 3 soldados, contando presentes y reservados;\n"
+        "  - desde ahi atacan los soldados, con alcance Ref = Rbase * (1 + beta * z);\n"
+        "  - es destino de traslados y vuelos, y punto de recogida del helicoptero.\n"
+        "- Si no fue elegido, es solo un punto de paso."
+    ),
+    "transit": (
+        "Transito\n"
+        "- Es un punto de paso: solo sirve para conectar caminos.\n"
+        "- No puede tener torre ni ser destino de ordenes.\n"
+        "- Los soldados lo atraviesan, y uno sin ruta puede quedar detenido ahi."
+    ),
+    "helipad": (
+        "Helipuerto\n"
+        "- Aqui inician y terminan todos los recorridos del helicoptero."
+    ),
+    "entrance": (
+        "Entrada\n"
+        "- Hay exactamente una.\n"
+        "- Ahi empieza el convoy y desde ahi se calcula la ruta inicial con Dijkstra.\n"
+        "- Se puede quitar y volver a agregar antes de iniciar."
+    ),
+    "exit": (
+        "Salida\n"
+        "- Hay exactamente una.\n"
+        "- Si una maquina viva llega ahi, es derrota.\n"
+        "- Al cargar y al iniciar se verifica que exista un camino entrada -> salida."
+    ),
+    "none": (
+        "Interseccion normal\n"
+        "- Es una interseccion normal del laberinto.\n"
+        "- Ahi el convoy decide su siguiente corredor; la navegacion reactiva "
+        "todavia esta pendiente."
+    ),
+}
 
 
 class GraphConfigPanel:
@@ -633,6 +686,56 @@ class GraphConfigPanel:
                 self.apply_vertex_button.update(screen, mouse_position)
 
         self.remove_vertex_button.update(screen, mouse_position)
+        self._draw_type_tooltip(screen, type_buttons, mouse_position)
+
+    def _draw_type_tooltip(self, screen, type_buttons, mouse_position):
+        tooltip = None
+        hovered_button = None
+        for button in type_buttons:
+            if button.rect.collidepoint(mouse_position):
+                tooltip = VERTEX_TYPE_TOOLTIPS.get(button.return_state)
+                hovered_button = button
+                break
+
+        if tooltip is None or hovered_button is None:
+            return
+
+        padding = self.button_spacing
+        box_width = min(
+            max(1, self.menu_area.left - padding * 2),
+            int(screen.get_width() * 0.42),
+        )
+        box_width = max(1, box_width)
+        text_width = max(1, box_width - padding * 2)
+        lines = wrap_lines(tooltip, self.small_font, text_width)
+        line_height = self.small_font.get_linesize() + 2
+        box_height = min(
+            len(lines) * line_height + padding * 2,
+            screen.get_height() - padding * 2,
+        )
+        box = pygame.Rect(
+            padding,
+            hovered_button.rect.centery - box_height // 2,
+            box_width,
+            box_height,
+        )
+        box.clamp_ip(screen.get_rect().inflate(-padding * 2, -padding * 2))
+
+        previous_clip = screen.get_clip()
+        screen.set_clip(previous_clip.clip(box))
+        try:
+            pygame.draw.rect(screen, "#1D1D1D", box)
+            pygame.draw.rect(screen, "#FFFFFF", box, 2)
+            draw_wrapped_text(
+                screen,
+                tooltip,
+                self.small_font,
+                "#FFFFFF",
+                (box.left + padding, box.top + padding),
+                text_width,
+            )
+        finally:
+            screen.set_clip(previous_clip)
 
     def _draw_idle_panel(self, screen, current_mode, mouse_position, simulation):
         for button in self.mode_buttons:
