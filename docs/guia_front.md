@@ -92,6 +92,23 @@ if route is not None:
         draw_line(positions[e.a], positions[e.b])   # pintar la ruta
 ```
 
+- **`get_current_convoy_route()`** → la ruta que el convoy **planea seguir ahora**, desde el vértice donde
+  está (`convoy.current_vertex_id`) hasta la salida, con el mismo formato `(vertices, edges, cost)`. **Esta es
+  la que se dibuja durante la partida.**
+  - Cambia en cada intersección: ahí el convoy vuelve a decidir con el peligro de ese momento, así que la
+    ruta puede cambiar si un soldado llegó a una torre o salió de ella.
+  - Antes de la primera decisión (antes de iniciar, o en el primer instante) devuelve lo mismo que
+    `get_convoy_route()`. `None` sin escenario.
+  - `get_convoy_route()` no cambia durante la partida: es la ruta inicial, calculada al cargar o al iniciar.
+
+```python
+route = game.get_current_convoy_route()
+if route is not None:
+    vertices, edges, cost = route
+    for e in edges:
+        draw_line(positions[e.a], positions[e.b], color=ORANGE)   # lo que el convoy piensa hacer
+```
+
 - **`get_edge_dangers()`** → dict `{id del corredor de GM: P(e)}` con el peligro de cada corredor en este
   momento, o `{}` si no hay escenario. Trae todos los corredores de GM. `0` quiere decir que ninguna torre
   le dispara.
@@ -581,8 +598,9 @@ draw_circle(tower_vertex.x, tower_vertex.y, reach)
 ### Movimiento del convoy (Fab)
 
 El convoy se mueve **solo** dentro de `update(dt)`, desde el primer paso de la batalla. Cada corredor tarda
-`longitud / velocidad` segundos y no cambia de dirección a mitad de camino. Por ahora sigue la ruta de
-`get_convoy_route()`; cuando Valery termine la navegación reactiva, elegirá el corredor en cada intersección.
+`longitud / velocidad` segundos y no cambia de dirección a mitad de camino. En cada intersección elige el
+siguiente corredor con el peligro de ese momento (navegación reactiva de Val); no vuelve al vértice de donde
+vino salvo que sea su única salida. Lo que planea hacer se lee con `get_current_convoy_route()`.
 
 - **`get_convoy_position()`** → `(x, y)` del convoy **ahora mismo**, también en medio de un corredor (en línea
   recta entre sus extremos). `None` sin escenario. Úsalo para dibujar el convoy en cada frame.
@@ -715,4 +733,4 @@ if result is not None:
 
 Los nombres exactos se definen cuando se programen; aquí se actualizan.
 
-- **Navegación reactiva del convoy** — Val: el convoy elegirá el corredor en cada intersección (`choose_next_edge`). Hoy sigue la ruta de `get_convoy_route()`. *(pendiente)*
+- Nada por ahora.

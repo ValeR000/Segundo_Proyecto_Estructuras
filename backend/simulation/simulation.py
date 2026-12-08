@@ -6,6 +6,7 @@ from backend.loader.loader import (build_scenario, build_elevated_vertex, build_
 from backend.algorithms.dijkstra import dijkstra
 from backend.algorithms.path import path
 from backend.algorithms.danger import edge_danger
+from backend.algorithms.navigation import choose_next_edge, planned_route
 from backend.algorithms.prim import prim, mst_weight
 from backend.algorithms.towers import select_towers
 from backend.model.tower import Tower
@@ -49,6 +50,7 @@ class Simulation:
         self.convoy = None
         self.parameters = None  # dict con los "parameters" del JSON
         self.convoy_route = None  # (vertices, edges, cost): ruta inicial de menor costo entrada -> salida
+        self.current_convoy_route = None  # ruta planeada en la última intersección; None antes de la primera
         self.proposal = None  # propuesta de defensa: aristas del árbol, torres y cobertura
         self.proposal_outdated = False  # True si el grafo se editó después de la propuesta
         self.route_outdated = False  # True si GM se editó: la ruta del convoy se recalcula al iniciar
@@ -109,6 +111,11 @@ class Simulation:
     def get_convoy_route(self):
         return self.convoy_route
 
+    def get_current_convoy_route(self):  # antes de la primera decisión es la ruta inicial
+        if self.current_convoy_route is None:
+            return self.convoy_route
+        return self.current_convoy_route
+
     def get_proposal(self):
         return self.proposal
 
@@ -160,6 +167,7 @@ class Simulation:
         for helicopter in self.helicopters.values():
             helicopter.location_id = self._helicopter_home()
         self.convoy_route = route
+        self.current_convoy_route = None
         self.proposal = None
         self.proposal_outdated = False
         self.route_outdated = False
@@ -465,7 +473,6 @@ class Simulation:
         self.convoy_edge_id = None     # id del corredor de GM que recorre el convoy (None si está parado en un vértice)
         self.convoy_target_id = None   # vértice al que llega al terminar ese corredor
         self.convoy_progress = 0.0     # segundos que lleva dentro del corredor actual
-        self.convoy_route_index = 0    # siguiente corredor de la ruta inicial a usar (F29, provisional)
         self.flights = {}              # helicopter_id -> dict con el vuelo en curso (F40)
         self.trips = {}                # trip_id -> dict con el traslado terrestre en curso (F49)
         self.trip_counter = 0          # para generar los ids trip_1, trip_2...
@@ -795,16 +802,11 @@ class Simulation:
 
     def _choose_next_convoy_edge(self):
         """Único lugar donde se decide el siguiente corredor del convoy (D72).
-        Por ahora sigue la ruta inicial; Valery lo cambia por su navegación reactiva."""
-        # VAL: reemplazar por choose_next_edge(gm, current_id, previous_id, weight)
-        return self._next_route_edge()
-
-    def _next_route_edge(self):
-        """Provisional (F29): devuelve el id del siguiente corredor de la ruta inicial
-        (get_convoy_route) y avanza el contador. Deja de usarse cuando exista choose_next_edge."""
-        edges = self.convoy_route[1]
-        edge_id = edges[self.convoy_route_index].id
-        self.convoy_route_index = self.convoy_route_index + 1
+        Navegación reactiva de Val (Parte 12): choose_next_edge con el peso actual del convoy."""
+        current_id = self.convoy.current_vertex_id
+        edge_id = choose_next_edge(self.maze_graph, current_id, self.convoy.previous_vertex_id,
+                                   self.convoy_weight)
+        self.current_convoy_route = planned_route(self.maze_graph, current_id, edge_id, self.convoy_weight)
         return edge_id
 
     # --- Helicópteros (tarea 6) ---

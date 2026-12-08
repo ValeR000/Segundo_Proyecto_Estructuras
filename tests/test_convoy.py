@@ -88,7 +88,6 @@ class TestConvoyMovement(unittest.TestCase):  # Comprueba tiempos, posición y l
         game.reset_fab_state()
         self.assertIsNone(game.convoy_edge_id)
         self.assertEqual(game.convoy_progress, 0.0)
-        self.assertEqual(game.convoy_route_index, 0)
 
 
 class TestCombatWhileMoving(unittest.TestCase):  # Comprueba que las torres atacan según la posición real
