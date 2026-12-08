@@ -5,7 +5,7 @@ from backend.loader.loader import (build_scenario, build_elevated_vertex, build_
                                    build_maze_vertex, build_maze_edge)
 from backend.algorithms.dijkstra import dijkstra
 from backend.algorithms.path import path
-from backend.algorithms.danger import convoy_weight
+from backend.algorithms.danger import edge_danger
 from backend.algorithms.prim import prim, mst_weight
 from backend.algorithms.towers import select_towers
 from backend.model.tower import Tower
@@ -115,6 +115,22 @@ class Simulation:
     def get_time_limit(self):
         return TIME_LIMIT
 
+    def get_edge_dangers(self):  # {id del corredor de GM: P(e)} con los soldados presentes en torres ahora
+        dangers = {}
+        if self.maze_graph is None:
+            return dangers
+        for edge in self.maze_graph.edges.values():
+            dangers[edge.id] = edge_danger(edge, self.maze_graph, self.towers, self.soldiers,
+                                           self.elevated_graph, self.parameters["beta"])
+        return dangers
+
+    # --- Peso del convoy ---
+
+    def convoy_weight(self, edge):  # w(e) = t(e) + alpha·P(e); a Dijkstra se le pasa self.convoy_weight
+        danger = edge_danger(edge, self.maze_graph, self.towers, self.soldiers,
+                             self.elevated_graph, self.parameters["beta"])
+        return edge.travel_time() + self.parameters["alpha"] * danger
+
     # --- Acciones ---
 
     def load_scenario(self, data):
@@ -123,18 +139,26 @@ class Simulation:
 
         scenario = build_scenario(data)  # si falla, lanza el error y aquí nada cambia (J6)
 
-        # Si no hay camino entrada -> salida, path lanza NotFoundError(exit_id) y aquí nada cambia
-        maze_graph = scenario["maze_graph"]
-        label = dijkstra(maze_graph, maze_graph.entrance_id, convoy_weight)
-        route = path(maze_graph, label, maze_graph.exit_id, convoy_weight)
-
+        # convoy_weight lee el estado de la simulación: se pone el escenario nuevo (sin torres) para calcular
+        # la ruta. Si no hay camino entrada -> salida, path lanza NotFoundError(exit_id), se devuelve el
+        # estado anterior y aquí nada cambia
+        old_state = (self.elevated_graph, self.maze_graph, self.soldiers, self.towers, self.parameters)
         self.elevated_graph = scenario["elevated_graph"]
         self.maze_graph = scenario["maze_graph"]
-        self.convoy = scenario["convoy"]
         self.soldiers = scenario["soldiers"]
-        self.helicopters = scenario["helicopters"]
-        self.parameters = scenario["parameters"]
         self.towers = {}
+        self.parameters = scenario["parameters"]
+        try:
+            label = dijkstra(self.maze_graph, self.maze_graph.entrance_id, self.convoy_weight)
+            route = path(self.maze_graph, label, self.maze_graph.exit_id, self.convoy_weight)
+        except Exception:
+            self.elevated_graph, self.maze_graph, self.soldiers, self.towers, self.parameters = old_state
+            raise
+
+        self.convoy = scenario["convoy"]
+        self.helicopters = scenario["helicopters"]
+        for helicopter in self.helicopters.values():
+            helicopter.location_id = self._helicopter_home()
         self.convoy_route = route
         self.proposal = None
         self.proposal_outdated = False
@@ -195,6 +219,27 @@ class Simulation:
         }
         self.proposal_outdated = False
 
+    def nearest_helipad(self, x, y):  # id del helipuerto más cercano a (x, y); empate: id menor. None si no hay
+        best = None
+        best_key = None
+        for vertex in self.elevated_graph.vertices.values():
+            if vertex.vertex_type != "helipad":
+                continue
+            dx = vertex.x - x
+            dy = vertex.y - y
+            key = (math.sqrt(dx * dx + dy * dy), vertex.id)
+            if best_key is None or key < best_key:
+                best = vertex.id
+                best_key = key
+        return best
+
+    def _helicopter_home(self):  # helipuerto más cercano a la base; sin helipuertos, la base
+        base = self.elevated_graph.get_base()
+        helipad_id = self.nearest_helipad(base.x, base.y)
+        if helipad_id is None:
+            return base.id
+        return helipad_id
+
     def prepare_start(self):  # chequeo previo al inicio; lo llama la línea "# VAL:" del start() de Fab
         if self.route_outdated:
             maze_graph = self.maze_graph
@@ -203,8 +248,8 @@ class Simulation:
             if maze_graph.exit_id is None:
                 raise InvalidOperationError("exit")
 
-            label = dijkstra(maze_graph, maze_graph.entrance_id, convoy_weight)
-            self.convoy_route = path(maze_graph, label, maze_graph.exit_id, convoy_weight)
+            label = dijkstra(maze_graph, maze_graph.entrance_id, self.convoy_weight)
+            self.convoy_route = path(maze_graph, label, maze_graph.exit_id, self.convoy_weight)
             self.convoy.current_vertex_id = maze_graph.entrance_id
             self.convoy.previous_vertex_id = None
             self.route_outdated = False
@@ -266,7 +311,7 @@ class Simulation:
                 self.budget_reserved = self.budget_reserved - flight["cost"]
                 helicopter = self.helicopters[helicopter_id]
                 helicopter.uses = helicopter.uses - 1  # el uso no se gasta
-                helicopter.available = True  # nunca despegó: sigue en la base
+                helicopter.available = True  # nunca despegó: sigue donde estaba
                 returning.append((flight["soldiers"], flight["pickup"]))
                 del self.flights[helicopter_id]
 
@@ -336,6 +381,10 @@ class Simulation:
             soldier = self.soldiers[soldier_id]
             soldier.status = "base"
             soldier.location_id = self.elevated_graph.base_id
+
+        for helicopter in self.helicopters.values():
+            if removed_vertex_id is not None and helicopter.location_id == removed_vertex_id:
+                helicopter.location_id = self._helicopter_home()
 
         self.proposal_outdated = True
         self.route_outdated = True
@@ -925,7 +974,10 @@ class Simulation:
         """Decide qué hace el helicóptero al terminar un tramo, según la fase del vuelo:
         - to_pickup: ya recogió (los soldados subieron al autorizar); sigue al destino.
         - to_destination / distributing: baja a los que tenían cupo ahí y reparte el resto (F38).
-        - returning: llegó a la base; termina la operación (F41)."""
+        - returning: llegó a su helipuerto final (o a la base si no hay helipuertos); los que no
+          cupieron caminan a la base, o el helicóptero los lleva volando si no hay camino a pie.
+        - to_base: dejó en la base a los que no podían caminar; va al helipuerto más cercano a la base.
+        Todo es un solo uso; queda libre al llegar a su helipuerto final (modifica F41)."""
         flight = self.flights[helicopter_id]
         here = self.helicopters[helicopter_id].location_id
 
@@ -936,7 +988,11 @@ class Simulation:
             return
 
         if flight["phase"] == "returning":
-            self._end_flight(helicopter_id)
+            self._finish_return(helicopter_id, here)
+            return
+
+        if flight["phase"] == "to_base":
+            self._end_flight_at_base(helicopter_id)
             return
 
         self._drop_soldiers(flight, here)
@@ -946,10 +1002,16 @@ class Simulation:
             next_tower = self._nearest_tower_with_space(here)
 
         flight["from"] = here
-        if next_tower is None:  # ya no lleva a nadie o no caben en ninguna torre: regresa a la base
+        if next_tower is None:  # ya no lleva a nadie o no caben en ninguna torre: va a su helipuerto
+            vertex = self.elevated_graph.get_vertex(here)
+            home = self.nearest_helipad(vertex.x, vertex.y)
+            if home is None:
+                home = self.elevated_graph.base_id
             flight["phase"] = "returning"
-            flight["to"] = self.elevated_graph.base_id
+            flight["to"] = home
             flight["reserved"] = []
+            if home == here:  # ya está en su helipuerto final
+                self._finish_return(helicopter_id, here)
         else:
             flight["phase"] = "distributing"
             flight["to"] = next_tower
@@ -989,9 +1051,51 @@ class Simulation:
 
         return best
 
+    def _finish_return(self, helicopter_id, here):
+        """Llegó a su helipuerto final. Si lleva soldados que no cupieron, bajan y caminan a la base
+        (un traslado a pie por soldado). Si no hay camino a pie, siguen a bordo y el helicóptero los
+        lleva a la base (fase to_base). En la base (sin helipuertos) bajan ahí, como antes."""
+        flight = self.flights[helicopter_id]
+        base_id = self.elevated_graph.base_id
+
+        if len(flight["soldiers"]) > 0 and here != base_id:
+            try:
+                vertices, edges = self._ground_route(here, base_id, walk_weight)
+            except NotFoundError:
+                flight["phase"] = "to_base"
+                flight["from"] = here
+                flight["to"] = base_id
+                return
+
+            for soldier_id in flight["soldiers"]:
+                self._create_trip([soldier_id], "foot", vertices, edges, base_id)
+            flight["soldiers"] = []
+
+        self._end_flight(helicopter_id)
+
+    def _end_flight_at_base(self, helicopter_id):
+        """Dejó en la base a los que no podían caminar; ahora va vacío al helipuerto más cercano a la base."""
+        flight = self.flights[helicopter_id]
+        base_id = self.elevated_graph.base_id
+
+        for soldier_id in flight["soldiers"]:
+            soldier = self.soldiers[soldier_id]
+            soldier.status = "base"
+            soldier.location_id = base_id
+        flight["soldiers"] = []
+
+        home = self._helicopter_home()
+        if home == base_id:
+            self._end_flight(helicopter_id)
+            return
+        flight["phase"] = "returning"
+        flight["from"] = base_id
+        flight["to"] = home
+
     def _end_flight(self, helicopter_id):
-        """Termina la operación en la base: los soldados que no cupieron quedan en la base,
-        se gasta el dinero reservado y el helicóptero queda disponible otra vez (F41)."""
+        """Termina la operación donde está el helicóptero: si quedan soldados a bordo (solo pasa en la
+        base, sin helipuertos) bajan en la base; se gasta el dinero reservado y el helicóptero queda
+        disponible otra vez (F41, modificada: ya no siempre termina en la base)."""
         flight = self.flights[helicopter_id]
         base_id = self.elevated_graph.base_id
 
@@ -1084,15 +1188,26 @@ class Simulation:
         if not is_valid or destination_id == origin_id:
             raise InvalidOperationError(destination_id)
 
-        label = dijkstra(self.elevated_graph, origin_id, weight)
-        vertices, edges, cost = path(self.elevated_graph, label, destination_id, weight)  # NotFoundError sin camino
-        if cost == math.inf:
-            raise NotFoundError(destination_id)  # solo hay caminos que no permiten este medio
+        vertices, edges = self._ground_route(origin_id, destination_id, weight)
 
         if destination_id in self.towers and self.towers[destination_id].free_slots() < len(soldier_ids):
             raise InvalidOperationError(destination_id)  # la torre no tiene cupo para todos
 
         # --- todo está bien: desde aquí se cambia el estado ---
+        return self._create_trip(soldier_ids, mode, vertices, edges, destination_id)
+
+    def _ground_route(self, origin_id, destination_id, weight):
+        """Camino más corto por tierra con el peso del medio (F46): (vertices, edges).
+        NotFoundError(destination_id) si no hay camino o solo hay caminos que no permiten este medio."""
+        label = dijkstra(self.elevated_graph, origin_id, weight)
+        vertices, edges, cost = path(self.elevated_graph, label, destination_id, weight)  # NotFoundError sin camino
+        if cost == math.inf:
+            raise NotFoundError(destination_id)
+        return vertices, edges
+
+    def _create_trip(self, soldier_ids, mode, vertices, edges, destination_id):
+        """Crea el traslado ya revisado: saca a los soldados de su lugar, reserva los cupos y
+        devuelve el id del traslado. La usan _send_by_ground y el regreso a pie desde un helipuerto."""
         for soldier_id in soldier_ids:
             self._board(soldier_id)
         self._reserve_seats(destination_id, soldier_ids)

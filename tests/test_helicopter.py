@@ -37,6 +37,8 @@ def heli_game(budget=1000, helicopters=1, max_uses=3, towers=("T1", "T2", "T4"))
     game.load_scenario(data)
     game.set_rebuild_soldiers(1)
     use_manual_towers(game, towers)
+    for helicopter in game.helicopters.values():
+        helicopter.location_id = "B"  # estas pruebas miden los tiempos saliendo de la base (D118 los pondría en H)
     return game
 
 
@@ -44,7 +46,7 @@ class TestHelicopterFlight(unittest.TestCase):  # Comprueba un vuelo completo, c
 
     def test_basic_flight(self):
         """Vuelo B -> T1 con 2 infantes: al autorizar se reserva el dinero y los cupos; al llegar bajan;
-        al volver a la base se gasta el dinero y el helicóptero queda libre."""
+        al llegar a su helipuerto final (H, el más cercano a T1) se gasta el dinero y queda libre."""
         game = heli_game()
         heli = game.helicopters["helicopter_1"]
         game.send_helicopter("helicopter_1", ["infantry_1", "infantry_2"], "B", "T1")
@@ -66,9 +68,9 @@ class TestHelicopterFlight(unittest.TestCase):  # Comprueba un vuelo completo, c
         self.assertEqual(game.soldiers["infantry_1"].status, "tower")
         self.assertEqual(game.get_helicopter_passengers("helicopter_1"), [])
 
-        game.update(1.0)                                   # 2 s: vuelve a la base
+        game.update(1.0)                                   # T1 -> H: raíz(40) / 10 = 0,63 s
         self.assertTrue(heli.available)
-        self.assertEqual(heli.location_id, "B")
+        self.assertEqual(heli.location_id, "H")
         self.assertEqual(game.get_budget(), {"available": 950, "reserved": 0})
 
     def test_no_move_before_start(self):
@@ -96,34 +98,38 @@ class TestHelicopterFlight(unittest.TestCase):  # Comprueba un vuelo completo, c
         self.assertEqual(game.helicopters["helicopter_1"].uses, 1)   # todo en un solo uso
 
     def test_leftovers_return_to_base(self):
-        """Si no caben en ninguna torre, regresan a la base con el helicóptero."""
+        """Si no caben en ninguna torre, regresan a la base. Aquí H no tiene camino a pie a la base:
+        el helicóptero los lleva volando T1 -> H (0,63 s) -> B (1 s) y luego vuelve a H (1 s)."""
         game = heli_game(towers=("T1",))
         put_in_tower_at(game, "infantry_5", "T1")
         put_in_tower_at(game, "infantry_6", "T1")
         game.send_helicopter("helicopter_1", ["infantry_1", "infantry_2", "infantry_3"], "B", "T1")
         game.start()
-        game.update(2.0)
+        game.update(3.0)
         self.assertEqual(game.towers["T1"].soldiers, ["infantry_5", "infantry_6", "infantry_1"])
         for soldier_id in ("infantry_2", "infantry_3"):
             self.assertEqual(game.soldiers[soldier_id].status, "base")
             self.assertEqual(game.soldiers[soldier_id].location_id, "B")
+        self.assertFalse(game.helicopters["helicopter_1"].available)   # todavía va de B a H
+        game.update(0.7)
         self.assertTrue(game.helicopters["helicopter_1"].available)
+        self.assertEqual(game.helicopters["helicopter_1"].location_id, "H")
+        self.assertEqual(game.helicopters["helicopter_1"].uses, 1)   # todo en un solo uso
 
     def test_helipad_destination_and_pickup(self):
-        """A un helipuerto bajan todos (estado "helipad"). Después se recogen ahí: el helicóptero
-        vuela vacío desde la base hasta H y de ahí a T1, en una sola operación."""
+        """A un helipuerto bajan todos (estado "helipad"). El helicóptero se queda en H (su helipuerto
+        más cercano). Después se recogen ahí y van a T1, en una sola operación."""
         game = heli_game()
         game.send_helicopter("helicopter_1", ["infantry_1", "infantry_2", "infantry_3"], "B", "H")
         game.start()
         game.update(1.0)
         soldier = game.soldiers["infantry_1"]
         self.assertEqual((soldier.status, soldier.location_id), ("helipad", "H"))
-        game.update(1.0)                                   # vuelve a la base
-        self.assertTrue(game.helicopters["helicopter_1"].available)
+        self.assertTrue(game.helicopters["helicopter_1"].available)    # termina en H
+        self.assertEqual(game.helicopters["helicopter_1"].location_id, "H")
 
         game.send_helicopter("helicopter_1", ["infantry_1", "infantry_2"], "H", "T1")
         self.assertEqual(game.soldiers["infantry_1"].status, "transit")
-        game.update(1.0)                                   # B -> H (vacío)
         game.update(0.7)                                   # H -> T1: raíz(40) / 10 = 0,63 s
         self.assertEqual(game.towers["T1"].soldiers, ["infantry_1", "infantry_2"])
         self.assertEqual(game.helicopters["helicopter_1"].uses, 2)

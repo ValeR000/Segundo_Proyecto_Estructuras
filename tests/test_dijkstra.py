@@ -7,9 +7,13 @@ from backend.graphs.vertex import Vertex
 from backend.graphs.edge import Edge
 from backend.algorithms.dijkstra import dijkstra
 from backend.algorithms.path import path
-from backend.algorithms.danger import convoy_weight
 from backend.errors import NotFoundError
 from backend.simulation.simulation import Simulation
+
+
+def convoy_weight(edge):
+    """Peso sin peligro (no hay torres en estas pruebas): solo t(e)."""
+    return edge.travel_time()
 
 
 def build_maze():

@@ -92,6 +92,26 @@ if route is not None:
         draw_line(positions[e.a], positions[e.b])   # pintar la ruta
 ```
 
+- **`get_edge_dangers()`** → dict `{id del corredor de GM: P(e)}` con el peligro de cada corredor en este
+  momento, o `{}` si no hay escenario. Trae todos los corredores de GM. `0` quiere decir que ninguna torre
+  le dispara.
+  - P(e) se calcula con los soldados **presentes** en torres (`tower.soldiers`). Los reservados (en camino)
+    no cuentan. Por eso el peligro solo cambia cuando un soldado llega a una torre o sale de ella; comprar
+    soldados o mandarlos en camino no lo cambia.
+  - Cómo se calcula: en el inicio, el punto medio y el final del corredor se suma `damage · frequency` de
+    cada soldado presente cuyo alcance (`effective_range`, con la altura de su torre y `beta`) llega a ese
+    punto; se promedian los 3 puntos y se multiplica por el tiempo del corredor (`length / speed`).
+  - El peso del convoy es `w(e) = t(e) + alpha · P(e)`; `alpha` y `beta` salen de `game.parameters`. La
+    ruta de `get_convoy_route()` se calcula al cargar (todavía sin soldados en torres, así que `w(e) = t(e)`)
+    y otra vez al iniciar si se editó GM.
+
+```python
+dangers = game.get_edge_dangers()
+for edge in game.get_maze_edges():
+    if dangers[edge.id] > 0:
+        draw_line(positions[edge.a], positions[edge.b], color=RED)   # corredor vigilado
+```
+
 ### Propuesta de defensa
 
 - **`get_proposal()`** → `None` si todavía no se pidió; si no, un dict:
@@ -189,7 +209,8 @@ if game.get_result() is not None:
 ### Helicopter
 
 - **`id`** — generado al cargar: `helicopter_1`...
-- **`location_id`** — id del vértice de GE donde está. Empieza en la base.
+- **`location_id`** — id del vértice de GE donde está. Empieza en el helipuerto más cercano a la base
+  (empate: menor id); si no hay helipuertos, en la base.
 - **`capacity`** — soldados por viaje: siempre 4.
 - **`cost`** — número ≥ 0.
 - **`speed`** — número > 0.
@@ -459,9 +480,11 @@ Qué pasa con cada edición que sale bien:
   - el soldado vuelve al lugar de donde salía (`status` `"base"`, `"tower"` o `"helipad"`). Si salía de una
     torre que ya no existe o está llena, o de un helipuerto que se quitó, vuelve a la base;
   - se liberan los cupos reservados en la torre destino;
-  - en un vuelo, el dinero reservado vuelve a `available`, el helicóptero queda libre en la base y el uso
+  - en un vuelo, el dinero reservado vuelve a `available`, el helicóptero queda libre donde estaba y el uso
     no se gasta.
 - Si se quitó un vértice con torre, sus soldados presentes vuelven a la base y la torre desaparece.
+- Si se quitó un helipuerto donde había helicópteros, pasan al helipuerto más cercano a la base (o a la base
+  si no queda ninguno). `preview_edit` no los lista: solo avisa de soldados.
 - `proposal_outdated` y `route_outdated` quedan en `True`. La propuesta que tenías ya no es la
   actual: **vuelve a llamar `plan_defense()`** para ver la nueva (si no, se recalcula al iniciar).
   La ruta del convoy se recalcula al iniciar.
@@ -585,10 +608,16 @@ if pos is not None:
     queda ocupado (`available = False`) y los soldados suben de inmediato (`status = "transit"`; si estaban en una
     torre dejan su cupo y de atacar).
   - Al llegar a una **torre** bajan los que quepan (cuenta las reservas). Los demás van a la torre con espacio
-    más cercana (empate: menor id); si no caben en ninguna, vuelven a la base.
+    más cercana (empate: menor id).
   - A un **helipuerto** bajan todos y quedan con `status = "helipad"`.
-  - Al final el helicóptero **siempre regresa a la base**: ahí se gasta el dinero reservado y queda libre.
-    Todo el viaje cuenta como un solo uso.
+  - Al terminar el reparto, el helicóptero vuela al **helipuerto más cercano a donde terminó** (empate: menor
+    id); si no hay helipuertos, a la base. Al llegar ahí se gasta el dinero reservado y queda libre.
+  - Si quedaron soldados que no cupieron en ninguna torre, bajan en ese helipuerto y **caminan solos a la
+    base**: el backend les crea un traslado a pie por soldado. El front los ve como un traslado a pie normal
+    (en `game.trips`, `status = "transit"`, posición con `get_soldier_position`). Si no hay camino a pie del
+    helipuerto a la base, el helicóptero los lleva volando a la base, los deja ahí (`status = "base"`) y luego
+    va al helipuerto más cercano a la base.
+  - Todo el viaje cuenta como un solo uso.
 - **`get_helicopter_position(helicopter_id)`** → `(x, y)` ahora mismo, también en pleno vuelo. Para dibujarlo.
 - **`get_helicopter_passengers(helicopter_id)`** → lista de ids de los soldados a bordo (`[]` si no vuela).
 
